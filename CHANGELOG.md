@@ -3,6 +3,10 @@
 O número da versão é a data (`ano.mês.dia`). O arquivo `VERSION` guarda a versão mais recente;
 o Zapt confere esse arquivo de vez em quando e avisa quando há uma nova.
 
+## 2026.10.31.2
+- Corrige o erro "File name too long" em vídeos cujo título tem letras especiais (negrito matemático, emojis etc.): o limite do Linux é de 255 *bytes* por nome, e essas letras ocupam 4 bytes cada. Agora os nomes são cortados por bytes.
+- Se mesmo assim o nome ficar comprido demais, o Zapt tenta de novo sozinho com um nome curto (título cortado + id do vídeo).
+
 ## 2026.10.31.1
 
 - **Correção**: a conversão para Discord/WhatsApp falhava com o ffmpeg mais recente ("Error reading log file

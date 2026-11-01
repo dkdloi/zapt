@@ -174,7 +174,7 @@ HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 export PATH="$HERE/usr/bin:$PATH"
 export LC_NUMERIC=C
 
-ZAPT_VERSION="2026.10.31.1"
+ZAPT_VERSION="2026.10.31.2"
 APP_SHARE="$HERE/usr/share/ytdlp-app"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/yt-dlp-appimage"
 USER_BIN="$DATA_DIR/yt-dlp"            # cópia do yt-dlp que o app atualiza
@@ -350,12 +350,12 @@ dest_for() {
 # ---------------------------------------------------------------------------
 # Nome dos arquivos e metadados da música
 # ---------------------------------------------------------------------------
-name_tpl() {   # modelo (sem extensão) do nome do arquivo, do yt-dlp
+name_tpl() {   # modelo (sem extensão) do nome do arquivo, do yt-dlp. ".NB" = limite em bytes
     case "$(pref_get name_tpl titulo)" in
-        canal) printf '%s' '%(uploader|Desconhecido)s - %(title)s' ;;
-        data) printf '%s' '%(upload_date>%Y-%m-%d|sem data)s - %(title)s' ;;
-        artista) printf '%s' '%(artist,uploader|Desconhecido)s - %(title)s' ;;
-        *) printf '%s' '%(title)s' ;;
+        canal) printf '%s' '%(uploader|Desconhecido).40B - %(title).140B' ;;
+        data) printf '%s' '%(upload_date>%Y-%m-%d|sem data)s - %(title).160B' ;;
+        artista) printf '%s' '%(artist,uploader|Desconhecido).40B - %(title).140B' ;;
+        *) printf '%s' '%(title).190B' ;;
     esac
 }
 name_label() {
@@ -1828,17 +1828,36 @@ ydl_once() {
 }
 
 # Baixa com até 3 rodadas: se o erro for passageiro (403, 429, rede), espera e tenta de novo sozinho.
+yargs_short_name() {   # troca o modelo -o por um nome curto e seguro (título cortado + id do vídeo)
+    local i
+    for ((i = 0; i < ${#YARGS[@]}; i++)); do
+        if [ "${YARGS[$i]}" = "-o" ]; then
+            case "${YARGS[$((i + 1))]}" in
+                *"(trecho"*) YARGS[$((i + 1))]="%(title).60B [%(id)s] (trecho ${YARGS[$((i + 1))]##*(trecho }" ;;
+                *) YARGS[$((i + 1))]='%(title).60B [%(id)s].%(ext)s' ;;
+            esac
+            break
+        fi
+    done
+}
+
 ydl_try() {
-    local n=1 max=3 rc pause prev
+    local n=1 max=3 rc pause prev short=0
+    local -a yargs_orig=("${YARGS[@]}")
     local -a pauses
     read -r -a pauses <<<"${ZAPT_RETRY_PAUSE:-5 15}"
     : >"$WORKD/lasterr"
     while true; do
         ydl_once "$@"
         rc=$?
-        [ "$rc" -eq 0 ] && return 0
-        [ "$n" -ge "$max" ] && return "$rc"
-        transient_err || return "$rc"
+        if [ "$rc" -eq 0 ]; then YARGS=("${yargs_orig[@]}"); return 0; fi
+        if grep -aqi 'file name too long' "$WORKD/lasterr" 2>/dev/null && [ "$short" = 0 ]; then
+            short=1
+            printf '\nO nome do arquivo ficou comprido demais; usando um nome mais curto...\n'
+            yargs_short_name
+            continue
+        fi
+        if [ "$n" -ge "$max" ] || ! transient_err; then YARGS=("${yargs_orig[@]}"); return "$rc"; fi
         pause="${pauses[$((n - 1))]:-15}"
         n=$((n + 1))
         printf '\nErro passageiro do site. Tentando de novo em %ss (tentativa %s de %s)...\n' "$pause" "$n" "$max"
@@ -3056,10 +3075,10 @@ if [ "$#" -ge 1 ] && { [ "$1" = "--musica" ] || [ "$1" = "--video" ]; }; then
     fi
     if [ "$MODE" = musica ]; then
         MODE_ARGS=(--no-playlist -x --audio-format mp3 --audio-quality 0
-            --embed-thumbnail --convert-thumbnails jpg --embed-metadata -o "%(title)s.%(ext)s")
+            --embed-thumbnail --convert-thumbnails jpg --embed-metadata -o "%(title).190B.%(ext)s")
     else
         MODE_ARGS=(--no-playlist -f "bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]/bv*+ba/b"
-            --merge-output-format mp4 -o "%(title)s.%(ext)s")
+            --merge-output-format mp4 -o "%(title).190B.%(ext)s")
     fi
     exec "$YTDLP" "${FFARGS[@]}" "${MODE_ARGS[@]}" "$@"
 fi
