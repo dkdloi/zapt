@@ -1,10 +1,16 @@
 #!/bin/bash
 # zenity FALSO para os testes do Zapt (aproximação: não é o zenity de verdade).
-#   ZQ   = arquivo com a fila de respostas (uma por linha), usada por question/list radio/entry/file
-#   ZLOG = log de tudo o que foi chamado (uma linha por chamada, argumentos com %q)
-# Como o zenity de verdade (GOption), recusa argumento solto que comece com "-" e não seja opção
-# conhecida (ex.: um nome de arquivo "-video.mkv" passado como linha de lista).
-mode=""; kind=""; pos=()
+# Variáveis:
+#   ZLOG   = log de tudo o que foi chamado (uma linha por chamada, argumentos com %q)
+#   ZRULES = arquivo de regras "regex<TAB>resposta" (casa com todos os argumentos da chamada; vale a 1ª que casar)
+#   ZQ     = fila de respostas (uma por linha), usada se nenhuma regra casar
+#   ZCHECK = (opcional) arquivo com os ids a devolver nas listas de marcar (checklist); sem ele, devolve todos
+#   ZTEXT  = arquivo com o texto devolvido pela janela de colar links (--text-info --editable)
+#   ZERRTXT= onde guardar o texto mostrado na janela de erro (--text-info sem --editable)
+# Sem regra nem fila: pergunta (question) = sim; lista de opções = a opção já marcada; checklist = tudo marcado.
+# Como o zenity de verdade (GOption), recusa argumento solto que comece com "-" e não seja opção conhecida
+# (ex.: um nome de arquivo "-video.mkv" passado como linha de lista).
+mode=""; kind=""; editable=0; fname=""; pos=()
 for a in "$@"; do
     case "$a" in
         --question) mode="question" ;;
@@ -16,6 +22,8 @@ for a in "$@"; do
         --entry) mode="entry" ;;
         --file-selection) mode="file" ;;
         --text-info) mode="textinfo" ;;
+        --editable) editable=1 ;;
+        --filename=*) fname="${a#--filename=}" ;;
         --*) ;;
         -?*) { printf 'ERRO-OPCAO %q\n' "$a"; } >>"${ZLOG:-/dev/null}"
              echo "zenity: opção desconhecida: $a" >&2; exit 1 ;;
@@ -23,18 +31,49 @@ for a in "$@"; do
     esac
 done
 { printf '%s' "$mode:$kind"; printf ' %q' "$@"; echo; } >>"${ZLOG:-/dev/null}"
-pop() { local l; l="$(head -n1 "$ZQ" 2>/dev/null)"; sed -i 1d "$ZQ" 2>/dev/null; printf '%s' "$l"; }
+
+all="$*"
+answer=""; have=0
+if [ -s "${ZRULES:-/nonexistent}" ]; then
+    while IFS=$'\t' read -r re ans; do
+        [ -n "$re" ] || continue
+        if [[ "$all" =~ $re ]]; then answer="$ans"; have=1; break; fi
+    done <"$ZRULES"
+fi
+takes_queue=0
+case "$mode:$kind" in question:* | entry:* | file:* | list:radio | list:) takes_queue=1 ;; esac
+if [ "$have" = 0 ] && [ "$takes_queue" = 1 ] && [ -s "${ZQ:-/nonexistent}" ]; then
+    answer="$(head -n1 "$ZQ")"; sed -i 1d "$ZQ"; have=1
+fi
+
 case "$mode" in
     progress) cat >/dev/null; exit 0 ;;
-    question) [ "$(pop)" = y ] ;;
     info) exit 0 ;;
-    textinfo) exit 0 ;;
-    entry | file) a="$(pop)"; [ -n "$a" ] || exit 1; printf '%s\n' "$a" ;;
-    list)
-        if [ "$kind" = check ]; then
-            for ((i = 1; i < ${#pos[@]}; i += 4)); do printf '%s\n' "${pos[$i]}"; done
+    question)
+        if [ "$have" = 1 ]; then [ "$answer" = y ]; else exit 0; fi ;;
+    textinfo)
+        if [ "$editable" = 1 ]; then
+            [ -s "${ZTEXT:-/nonexistent}" ] || exit 1
+            cat "$ZTEXT"
         else
-            a="$(pop)"; [ -n "$a" ] || exit 1; printf '%s\n' "$a"
+            [ -n "${ZERRTXT:-}" ] && [ -f "$fname" ] && cat "$fname" >"$ZERRTXT"
+        fi
+        exit 0 ;;
+    entry | file) [ "$have" = 1 ] && [ -n "$answer" ] || exit 1; printf '%s\n' "$answer" ;;
+    list)
+        if [ "$kind" = check ] && [ -s "${ZCHECK:-/nonexistent}" ]; then
+            cat "$ZCHECK"
+        elif [ "$kind" = check ]; then
+            for ((i = 1; i < ${#pos[@]}; i += 4)); do printf '%s\n' "${pos[$i]}"; done
+        elif [ "$kind" = radio ]; then
+            if [ "$have" = 1 ]; then printf '%s\n' "$answer"; exit 0; fi
+            for ((i = 0; i + 1 < ${#pos[@]}; i += 4)); do
+                [ "${pos[$i]}" = TRUE ] && { printf '%s\n' "${pos[$((i + 1))]}"; exit 0; }
+            done
+            printf '%s\n' "${pos[1]}"
+        else
+            [ "$have" = 1 ] && [ -n "$answer" ] || exit 1
+            printf '%s\n' "$answer"
         fi ;;
     *) exit 1 ;;
 esac

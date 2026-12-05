@@ -17,22 +17,25 @@ limpeza de metadados de música; normalizar volume/cortar silêncio; atalho + "A
 aviso de nova versão do yt-dlp e do próprio Zapt.
 
 ## 2. Estrutura do repositório (IMPORTANTE)
-Arquivos: `criar-zapt-appimage.sh`, `VERSION`, `CHANGELOG.md`, `README.md`, `LICENSE`, `zapt.svg`.
-
-**`criar-zapt-appimage.sh` é um arquivo GERADO** e hoje é a única fonte de verdade. Ele baixa as
-dependências, escreve o app por dentro de heredocs com aspas (nada é expandido) e roda o
-`appimagetool`. Mapa aproximado (linhas mudam):
-- ~1–165: cabeçalho, checagem de dependências, `fetch`/cache em `~/.cache/zapt`
-  (`--sem-cache`, `--limpar-cache`, `--sem-deno`, `--sem-ffmpeg`, `--so-dependencias`)
-- ~170–3093: `cat > "$APPDIR/AppRun" <<'APPRUN_EOF'` … `APPRUN_EOF` → **o app inteiro (bash, ~2900 linhas)**
-- depois: `rows.jq`, `baudio.jq`, `items.jq`, `zapt.desktop`, `zapt.svg`, ícone PNG em base64 (`PNG_EOF`)
-- fim: copia o PNG para `.DirIcon` e chama o appimagetool.
-
-Os arquivos-fonte originais (AppRun, gen.sh, header.sh, footer.sh, jq) existiam separados e
-foram perdidos; só o script gerado foi publicado. **Primeira tarefa sugerida:** extrair o conteúdo
-dos heredocs para `src/` (AppRun, *.jq, zapt.desktop, ícone) e criar um `build.sh`/`gen.sh` que
-remonte `criar-zapt-appimage.sh` a partir deles. Depois disso, edite sempre `src/` e regenere.
-Enquanto isso não existir, edite dentro do heredoc sem alterar as linhas marcadoras (`*_EOF`).
+```
+src/                     FONTES (edite aqui)
+  AppRun                   o app inteiro (bash, ~2900 linhas)
+  header.sh footer.sh      início e fim do script gerado (dependências, cache, appimagetool)
+  rows.jq baudio.jq items.jq   filtros jq usados pelo app
+  zapt.desktop zapt.svg zapt.png   entrada de menu e ícones (o PNG é embutido em base64)
+build.sh                 remonta criar-zapt-appimage.sh a partir de src/
+criar-zapt-appimage.sh   GERADO por build.sh (é o que o usuário baixa e roda); nunca edite à mão
+tests/                   testes de integração (ver seção 5)
+.github/workflows/tests.yml   a Action que roda tudo no GitHub
+VERSION CHANGELOG.md README.md LICENSE zapt.svg AGENTS.md AUDITORIA.md
+```
+**Fluxo de trabalho:** edite `src/…` → `bash build.sh` (rode com `bash`; em alguns ambientes a pasta não aceita
+executar direto) → `bash tests/run.sh`. A Action falha se `criar-zapt-appimage.sh` não for idêntico ao que
+`build.sh` gera, então **sempre rode o build e entregue os dois** (`src/` e o script gerado).
+O script gerado baixa as dependências (cache em `~/.cache/zapt`; opções `--sem-cache`, `--limpar-cache`,
+`--sem-deno`, `--sem-ffmpeg`, `--so-dependencias`), escreve o app por heredocs com aspas (nada é expandido)
+e roda o `appimagetool`. `AUDITORIA.md` guarda os achados de segurança/concorrência/idempotência (itens 2 a 9
+ainda abertos; o item 1 foi corrigido em 2026.12.05).
 
 ## 3. Regras de trabalho
 - Sempre rode `bash -n` no AppRun e no script gerado; use `shellcheck` se disponível.
@@ -46,6 +49,13 @@ Enquanto isso não existir, edite dentro do heredoc sem alterar as linhas marcad
   Entregue um zip com os arquivos alterados e sugira a mensagem de commit em português.
 - Não afirme que algo funciona sem teste. Nunca foi testado contra o YouTube real, GPU real,
   zenity real ou navegadores reais — só offline com falsos + ffmpeg/yt-dlp/appimagetool reais.
+- **Upload pelo site do GitHub:** o usuário envia arquivos arrastando para a página do repositório, e esse
+  upload **ignora a pasta `.github`**. Toda mudança em workflows deve vir acompanhada do conteúdo completo do
+  arquivo, em bloco de código, para ele criar à mão em "Add file → Create new file" (digitando o caminho
+  `.github/workflows/tests.yml` no campo do nome).
+- **Formato do zip entregue:** os arquivos ficam **na raiz do zip, sem pasta envolvendo** (criar com
+  `cd <repositório> && zip -r ../saida.zip .`), para o usuário descompactar e arrastar o conteúdo direto.
+  Entregue o repositório inteiro (ou diga exatamente quais arquivos mudaram).
 
 ## 4. Armadilhas técnicas já descobertas
 1. **Nome de arquivo no Linux = 255 BYTES por componente.** Letras "matemáticas" (𝐀𝐫𝐜𝐭𝐢𝐜) têm 4 bytes.
@@ -67,20 +77,40 @@ Enquanto isso não existir, edite dentro do heredoc sem alterar as linhas marcad
    `--gui-musica`, `--gui-video`, `--gui-converter-pasta`; um caminho de arquivo/pasta solto abre
    o fluxo de conversão. Sem argumentos abre o menu principal.
 
-## 5. Testes (o maior ponto fraco)
-Existia um harness só no ambiente de trabalho (perdido). Recriar em `tests/` e rodar por GitHub Action:
-- **zenity falso** no `PATH`: lê respostas de uma fila (um arquivo, uma resposta por linha) e grava
-  tudo o que foi perguntado num log.
-- **yt-dlp falso**: emite JSON de info e arquivos pequenos; variáveis para simular falhas
-  (`FAKE_FAIL_ID`, `FAKE_SLEEP`, `FLAKY_N`, `FAKE_SUBS429`, `FAKE_COOKIE_OK`, `FAKE_VER`) e o erro
-  "File name too long" quando o `-o` não é o nome curto.
-- Rodar o AppRun com `HOME`/`XDG_DATA_HOME` isolados e prefs com `app_update_check=off` e
-  `update_check=off` (senão a checagem de atualização consome respostas da fila).
-- Casos mínimos: música, vídeo (com/sem legendas), recorte, playlist, retry, relatório de erro,
-  retomar fila, nome longo (+ fallback), conversão (presets e pasta), prefs.
-- Erros de teste comuns que NÃO são bugs do app: fila de respostas desalinhada (a pergunta
-  "inteiro/recorte" só aparece para item único; qualidade é um índice; pode haver pergunta de
-  legendas), cache de atualização consumindo resposta.
+## 5. Testes
+Rodar tudo: `bash tests/run.sh` (precisa de `ffmpeg` com libx264, `ffprobe` e `jq`). Cada arquivo de
+`tests/cases/*.sh` é um caso independente, com AppDir, HOME e dados isolados (`t_setup`), e imprime
+`N ok, M falha(s)`. Os testes usam `src/AppRun` direto, sem o AppImage.
+```
+tests/run.sh             roda todos os casos
+tests/lib.sh             t_setup, run_app, zrule, zq, zcheck, set_links, check/ok/bad/finish, dl_calls, dl_has…
+tests/fakes/zenity       zenity falso (aproximação; recusa argumento solto começando com "-", como o GOption)
+tests/fakes/yt-dlp       yt-dlp falso: --version, -J (vídeo e playlist) e download
+tests/cases/             folder_names, folder_lookalike, music, video, playlist_queue, retry, prefs
+```
+**zenity falso.** Responde por **regras**: `zrule 'regex' resposta` (o regex casa com todos os argumentos da
+chamada; vale a primeira que casar). Sem regra: usa a fila `zq`; sem fila: pergunta = sim, lista de opções =
+a marcada, checklist = tudo (ou os ids de `zcheck`). Links colados: `set_links URL…`. O texto da janela de erro
+vai para `$ZERRTXT`. Prefira regras à fila: respostas sobrando na fila desalinham o teste seguinte.
+O `$ZLOG` grava os argumentos com `%q`, então **acentos aparecem como `\303\243`**: ao procurar texto no log,
+use trechos sem acento.
+**yt-dlp falso.** Variáveis: `FAKE_SUBS=manual|auto|none`, `FAKE_SUBS429`, `FAKE_FAIL_ID` (erro definitivo),
+`FLAKY_N` (as N primeiras tentativas dão 429), `FAKE_PLAYLIST_N`, `FAKE_VER`. Passe com `RUN_ENV=(VAR=valor)`
+antes de `run_app`. Todas as chamadas vão para `$FAKE_LOG` (`dl_calls` conta os downloads). O arquivo criado
+usa o último `-P`/`-o`, como o yt-dlp de verdade. Ids de teste: `m1` (música), `v1…v4`, `r1…r3`, playlist `p1…p3`.
+**Como acrescentar um caso:** copie `tests/cases/music.sh`, ajuste `set_links`/`zrule`/`RUN_ENV`, rode
+`run_app --gui-musica` (ou `--gui-video`, `--converter-pasta DIR`) e use `check "descrição" comando…`.
+Confira que o teste **falha** quando o app está errado (mutação) antes de confiar nele.
+**Ainda sem teste:** conversão de arquivo único e presets de áudio, recorte, cookies, VAAPI, atualização do
+yt-dlp, atalho/"Abrir com", nome longo (fallback `ydl_try`), modo terminal (sem zenity), o AppImage em si.
+Nada disso foi exercitado com zenity, YouTube, GPU ou navegador reais.
+**Erros de teste comuns que NÃO são bugs do app:** fila de respostas desalinhada; pergunta de legendas ou de
+recorte que só aparece em certos casos; cache de atualização consumindo resposta (o `t_setup` já desliga
+`update_check` e `app_update_check`); `grep` em texto com acento no `$ZLOG`; e vídeo falso sem formato válido
+(o yt-dlp falso grava bytes quaisquer, não um vídeo de verdade).
+**Action (`.github/workflows/tests.yml`)**, a cada push/PR: `bash -n`; shellcheck só em erros (`-S error`: o
+`AppRun` ainda tem 8 avisos antigos no nível `warning`, e **não deve ganhar nenhum novo**); `build.sh` ==
+script publicado; `bash tests/run.sh`.
 
 ## 6. Plano combinado (ordem)
 1. Testes de integração no repositório (`tests/` + Action).

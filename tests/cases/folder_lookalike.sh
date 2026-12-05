@@ -1,0 +1,30 @@
+#!/bin/bash
+# "a|b.mkv" e "a¦b.mkv" aparecem IGUAIS na lista (o "|" é mostrado como "¦"), mas a seleção volta por ÍNDICE,
+# não pelo texto: escolher um não mexe no outro.
+. "$(dirname "$0")/../lib.sh"
+t_setup
+rules() { : >"$ZRULES"; zrule 'Incluir tamb' n; zrule 'Para onde v' discord; zrule 'Converter [0-9]' y; zrule 'Pronto' n; }
+dir="$T/media"; mkdir -p "$dir"
+mk_video "$dir/a|b.mkv"; mk_video "$dir/a¦b.mkv"
+
+echo "== a lista mostra os dois com o mesmo texto, mas com ids diferentes"
+rules
+zcheck 1          # só o 2º da lista (a ordem é a dos bytes: "a|b" vem antes de "a¦b")
+run_app --converter-pasta "$dir"
+rows="$(grep -a '^list:check' "$ZLOG" | grep -ao 'TRUE.*')"
+check "a lista tem 2 linhas (TRUE = marcada)" test "$(printf '%s' "$rows" | grep -o 'TRUE' | wc -l)" -eq 2
+check "as duas mostram 'a¦b.mkv' (texto igual)" test "$(printf '%s' "$rows" | grep -o 'a.302.246b.mkv' | wc -l)" -eq 2
+check "mas com ids diferentes (0 e 1)" bash -c 'printf "%s" "$1" | grep -q "TRUE 0 " && printf "%s" "$1" | grep -q "TRUE 1 "' _ "$rows"
+
+echo "== escolher só o id 1 converte só o 'a¦b'"
+check "converteu o 'a¦b.mkv'" has_file "$dir/a¦b (discord).mp4"
+check "não converteu o 'a|b.mkv'" no_file "$dir/a|b (discord).mp4"
+check "os dois originais continuam lá" bash -c 'test -s "$1/a|b.mkv" && test -s "$1/a¦b.mkv"' _ "$dir"
+
+echo "== escolher os dois converte cada um para a sua saída"
+rm -f "$dir"/*discord*; rules; : >"$ZLOG"; rm -f "$ZCHECK"
+run_app --converter-pasta "$dir"
+check "saída do 'a|b'" has_file "$dir/a|b (discord).mp4"
+check "saída do 'a¦b'" has_file "$dir/a¦b (discord).mp4"
+check "resumo: 2 de 2" grep -aq '2 de 2 arquivo' "$ZLOG"
+finish

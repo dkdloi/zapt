@@ -1,6 +1,88 @@
 #!/bin/bash
-# yt-dlp FALSO mínimo (só o que o AppRun consulta ao iniciar). Amplie conforme os testes pedirem.
-case "${1:-}" in
-    --version) echo "${FAKE_VER:-2026.01.01}" ;;
-    *) echo "yt-dlp falso: sem suporte a: $*" >&2; exit 1 ;;
-esac
+# yt-dlp FALSO para os testes do Zapt. Entende só o que o AppRun usa: --version, -J (vídeo e playlist) e downloads.
+# Variáveis (todas opcionais):
+#   FAKE_LOG        arquivo onde cada chamada é registrada (uma linha por chamada)
+#   FAKE_STATE      pasta para contadores (necessária para FLAKY_N)
+#   FAKE_VER        versão exibida por --version
+#   FAKE_SUBS       manual | auto | none: que legendas o vídeo "tem" (padrão none)
+#   FAKE_SUBS429    se definida: pedir legendas (--write-subs) falha com HTTP 429
+#   FAKE_FAIL_ID    id do vídeo que sempre falha com erro definitivo ("Video unavailable")
+#   FLAKY_N         as N primeiras tentativas de cada vídeo falham com 429 (erro passageiro)
+#   FAKE_PLAYLIST_N quantos itens tem a playlist (padrão 3: p1, p2, p3)
+log() { [ -n "${FAKE_LOG:-}" ] && printf '%s\n' "$*" >>"$FAKE_LOG"; return 0; }
+log "CALL $*"
+args=("$@")
+url="${args[$((${#args[@]} - 1))]}"
+has() { local a; for a in "${args[@]}"; do [ "$a" = "$1" ] && return 0; done; return 1; }
+val() { local i; for ((i = 0; i < ${#args[@]} - 1; i++)); do [ "${args[$i]}" = "$1" ] && { printf '%s' "${args[$((i + 1))]}"; return 0; }; done; return 1; }
+vallast() { local i r=""; for ((i = 0; i < ${#args[@]} - 1; i++)); do [ "${args[$i]}" = "$1" ] && r="${args[$((i + 1))]}"; done; [ -n "$r" ] && printf '%s' "$r"; }   # como o yt-dlp: vale a última ocorrência
+id_of() { local u="${1#*[?&]v=}"; printf '%s' "${u%%&*}"; }
+
+video_json() {   # id
+    local id="$1" subs='{}' auto='{}'
+    case "${FAKE_SUBS:-none}" in
+        manual) subs='{"pt-BR":[{"ext":"vtt"}]}'; auto='{"pt":[{"ext":"vtt"}]}' ;;
+        auto) auto='{"pt":[{"ext":"vtt"}],"en":[{"ext":"vtt"}]}' ;;
+    esac
+    cat <<JSON
+{"id":"$id","title":"Titulo $id","duration":30,"_type":"video","subtitles":$subs,"automatic_captions":$auto,
+ "formats":[
+  {"format_id":"140","ext":"m4a","vcodec":"none","acodec":"mp4a.40.2","abr":128,"tbr":128,"filesize":480000},
+  {"format_id":"136","ext":"mp4","vcodec":"avc1.4d401f","acodec":"none","height":720,"fps":30,"tbr":1500,"filesize":5000000},
+  {"format_id":"135","ext":"mp4","vcodec":"avc1.4d401e","acodec":"none","height":480,"fps":30,"tbr":800,"filesize":3000000},
+  {"format_id":"18","ext":"mp4","vcodec":"avc1.42001E","acodec":"mp4a.40.2","abr":96,"height":360,"fps":30,"tbr":500,"filesize":2000000}
+ ]}
+JSON
+}
+
+if has --version; then echo "${FAKE_VER:-2026.01.01}"; exit 0; fi
+
+if has -J; then
+    case "$url" in
+        *playlist*)
+            n="${FAKE_PLAYLIST_N:-3}"; entries=""
+            for ((k = 1; k <= n; k++)); do
+                entries+="${entries:+,}{\"url\":\"https://x.test/watch?v=p$k\",\"title\":\"Faixa $k\",\"duration\":30}"
+            done
+            printf '{"_type":"playlist","title":"Lista Teste","entries":[%s]}\n' "$entries" ;;
+        *) video_json "$(id_of "$url")" ;;
+    esac
+    exit 0
+fi
+
+# ---- download ----
+id="$(id_of "$url")"
+if [ -n "${FAKE_FAIL_ID:-}" ] && [ "$id" = "$FAKE_FAIL_ID" ]; then
+    echo "ERROR: [youtube] $id: Video unavailable" >&2; exit 1
+fi
+if [ -n "${FLAKY_N:-}" ] && [ -n "${FAKE_STATE:-}" ]; then
+    mkdir -p "$FAKE_STATE"; c="$FAKE_STATE/tries-$id"
+    n=$(($(cat "$c" 2>/dev/null || echo 0) + 1)); echo "$n" >"$c"
+    if [ "$n" -le "$FLAKY_N" ]; then
+        echo "ERROR: unable to download video data: HTTP Error 429: Too Many Requests" >&2; exit 1
+    fi
+fi
+if has --write-subs && [ -n "${FAKE_SUBS429:-}" ]; then
+    echo "ERROR: Unable to download video subtitles for 'pt-BR': HTTP Error 429: Too Many Requests" >&2; exit 1
+fi
+
+ext=mp4
+if has -x; then ext="$(val --audio-format || echo mp3)"; [ "$ext" = best ] && ext=m4a
+else ext="$(val --merge-output-format || echo mp4)"; fi
+tpl="$(vallast -o || echo '%(title)s.%(ext)s')"
+dest="$(vallast -P || echo .)"
+name="$(printf '%s' "$tpl" | sed -E "s/%\(title\)\.?[0-9]*[sB]/Titulo $id/g; s/%\(id\)s/$id/g; s/%\(ext\)s/$ext/g; s/%\([^)]*\)[^ ]*[sB]//g")"
+mkdir -p "$dest"
+file="$dest/$name"
+printf 'FAKE-MEDIA %s\n' "$id" >"$file"
+head -c 4096 /dev/zero >>"$file"
+if has --write-subs; then printf 'WEBVTT\n' >"${file%.*}.pt-BR.srt"; fi
+echo "[download] 100% of 4.00KiB"
+if has --print-to-file; then
+    # --print-to-file TEMPLATE ARQUIVO URL
+    for ((i = 0; i < ${#args[@]}; i++)); do
+        if [ "${args[$i]}" = "--print-to-file" ]; then printf '%s\n' "$file" >>"${args[$((i + 2))]}"; fi
+    done
+fi
+log "SAVED $file"
+exit 0
