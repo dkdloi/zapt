@@ -92,8 +92,10 @@ tests/cases/             folder_names, folder_lookalike, music, video, playlist_
 chamada; vale a primeira que casar). Sem regra: usa a fila `zq`; sem fila: pergunta = sim, lista de opções =
 a marcada, checklist = tudo (ou os ids de `zcheck`). Links colados: `set_links URL…`. O texto da janela de erro
 vai para `$ZERRTXT`. Prefira regras à fila: respostas sobrando na fila desalinham o teste seguinte.
-O `$ZLOG` grava os argumentos com `%q`, então **acentos aparecem como `\303\243`**: ao procurar texto no log,
-use trechos sem acento.
+O `tests/lib.sh` **fixa `LC_ALL=C.UTF-8`** (e aborta se esse locale não existir). O `$ZLOG` grava os argumentos com
+`%q`, e o `%q` do bash escreve acentos de forma diferente conforme o locale (`a¦b` em UTF-8, `a\302\246b` em `C`):
+foi isso que fez um teste passar localmente e falhar na Action. Mesmo com o locale fixo, prefira procurar no log
+trechos sem acento sempre que der.
 **yt-dlp falso.** Variáveis: `FAKE_SUBS=manual|auto|none`, `FAKE_SUBS429`, `FAKE_FAIL_ID` (erro definitivo),
 `FLAKY_N` (as N primeiras tentativas dão 429), `FAKE_PLAYLIST_N`, `FAKE_VER`. Passe com `RUN_ENV=(VAR=valor)`
 antes de `run_app`. Todas as chamadas vão para `$FAKE_LOG` (`dl_calls` conta os downloads). O arquivo criado
@@ -106,7 +108,7 @@ yt-dlp, atalho/"Abrir com", nome longo (fallback `ydl_try`), modo terminal (sem 
 Nada disso foi exercitado com zenity, YouTube, GPU ou navegador reais.
 **Erros de teste comuns que NÃO são bugs do app:** fila de respostas desalinhada; pergunta de legendas ou de
 recorte que só aparece em certos casos; cache de atualização consumindo resposta (o `t_setup` já desliga
-`update_check` e `app_update_check`); `grep` em texto com acento no `$ZLOG`; e vídeo falso sem formato válido
+`update_check` e `app_update_check`); `grep` em texto com acento no `$ZLOG` (depende do locale); e vídeo falso sem formato válido
 (o yt-dlp falso grava bytes quaisquer, não um vídeo de verdade).
 **Action (`.github/workflows/tests.yml`)**, a cada push/PR: `bash -n`; shellcheck só em erros (`-S error`: o
 `AppRun` ainda tem 8 avisos antigos no nível `warning`, e **não deve ganhar nenhum novo**); `build.sh` ==

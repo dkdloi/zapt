@@ -1,4 +1,8 @@
 # Funções comuns dos testes. Use: . "$(dirname "$0")/../lib.sh"
+# Locale fixo: os testes dependem de como o bash escreve nomes com acento (printf %q) e do UTF-8 dos nomes de arquivo.
+# O runner do GitHub usa UTF-8 e esta máquina de desenvolvimento pode usar "C"; sem fixar, o mesmo teste dá resultados diferentes.
+export LC_ALL=C.UTF-8
+[ "$(printf '%q' '¦')" = '¦' ] || { echo "ERRO: o locale C.UTF-8 não está disponível neste sistema (os testes precisam dele)" >&2; exit 2; }
 REPO="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PASS=0; FAIL=0; RUN_ENV=()   # RUN_ENV: variáveis extras para o app, ex.: RUN_ENV=(FAKE_SUBS=manual)
 

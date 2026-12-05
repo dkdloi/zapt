@@ -13,7 +13,7 @@ zcheck 1          # só o 2º da lista (a ordem é a dos bytes: "a|b" vem antes 
 run_app --converter-pasta "$dir"
 rows="$(grep -a '^list:check' "$ZLOG" | grep -ao 'TRUE.*')"
 check "a lista tem 2 linhas (TRUE = marcada)" test "$(printf '%s' "$rows" | grep -o 'TRUE' | wc -l)" -eq 2
-check "as duas mostram 'a¦b.mkv' (texto igual)" test "$(printf '%s' "$rows" | grep -o 'a.302.246b.mkv' | wc -l)" -eq 2
+check "as duas mostram 'a¦b.mkv' (texto igual)" test "$(printf '%s' "$rows" | grep -o 'a¦b.mkv' | wc -l)" -eq 2
 check "mas com ids diferentes (0 e 1)" bash -c 'printf "%s" "$1" | grep -q "TRUE 0 " && printf "%s" "$1" | grep -q "TRUE 1 "' _ "$rows"
 
 echo "== escolher só o id 1 converte só o 'a¦b'"
