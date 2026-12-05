@@ -1,0 +1,6 @@
+#!/bin/bash
+# yt-dlp FALSO mínimo (só o que o AppRun consulta ao iniciar). Amplie conforme os testes pedirem.
+case "${1:-}" in
+    --version) echo "${FAKE_VER:-2026.01.01}" ;;
+    *) echo "yt-dlp falso: sem suporte a: $*" >&2; exit 1 ;;
+esac

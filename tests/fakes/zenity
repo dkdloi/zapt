@@ -1,0 +1,40 @@
+#!/bin/bash
+# zenity FALSO para os testes do Zapt (aproximação: não é o zenity de verdade).
+#   ZQ   = arquivo com a fila de respostas (uma por linha), usada por question/list radio/entry/file
+#   ZLOG = log de tudo o que foi chamado (uma linha por chamada, argumentos com %q)
+# Como o zenity de verdade (GOption), recusa argumento solto que comece com "-" e não seja opção
+# conhecida (ex.: um nome de arquivo "-video.mkv" passado como linha de lista).
+mode=""; kind=""; pos=()
+for a in "$@"; do
+    case "$a" in
+        --question) mode="question" ;;
+        --info | --error | --warning) mode="info" ;;
+        --progress) mode="progress" ;;
+        --list) mode="list" ;;
+        --checklist) kind="check" ;;
+        --radiolist) kind="radio" ;;
+        --entry) mode="entry" ;;
+        --file-selection) mode="file" ;;
+        --text-info) mode="textinfo" ;;
+        --*) ;;
+        -?*) { printf 'ERRO-OPCAO %q\n' "$a"; } >>"${ZLOG:-/dev/null}"
+             echo "zenity: opção desconhecida: $a" >&2; exit 1 ;;
+        *) pos+=("$a") ;;
+    esac
+done
+{ printf '%s' "$mode:$kind"; printf ' %q' "$@"; echo; } >>"${ZLOG:-/dev/null}"
+pop() { local l; l="$(head -n1 "$ZQ" 2>/dev/null)"; sed -i 1d "$ZQ" 2>/dev/null; printf '%s' "$l"; }
+case "$mode" in
+    progress) cat >/dev/null; exit 0 ;;
+    question) [ "$(pop)" = y ] ;;
+    info) exit 0 ;;
+    textinfo) exit 0 ;;
+    entry | file) a="$(pop)"; [ -n "$a" ] || exit 1; printf '%s\n' "$a" ;;
+    list)
+        if [ "$kind" = check ]; then
+            for ((i = 1; i < ${#pos[@]}; i += 4)); do printf '%s\n' "${pos[$i]}"; done
+        else
+            a="$(pop)"; [ -n "$a" ] || exit 1; printf '%s\n' "$a"
+        fi ;;
+    *) exit 1 ;;
+esac

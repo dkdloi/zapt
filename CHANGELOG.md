@@ -3,6 +3,11 @@
 O número da versão é a data (`ano.mês.dia`). O arquivo `VERSION` guarda a versão mais recente;
 o Zapt confere esse arquivo de vez em quando e avisa quando há uma nova.
 
+## 2026.12.05
+- Corrige a conversão de pasta com arquivos cujo nome tem `|`: o caminho era cortado no `|`, o arquivo era tratado como música ou falhava. Agora os nomes ficam em arrays e a lista só troca `|` por `¦` na tela.
+- Nomes com TAB ou começando com `-` também passam: na lista, o `-` ganha um `./` na frente para o zenity não tomar o nome por uma opção.
+- Novo: pasta `tests/` com testes automáticos e uma GitHub Action (`.github/workflows/tests.yml`). Código-fonte em `src/` e `build.sh` para gerar o script.
+
 ## 2026.10.31.2
 - Corrige o erro "File name too long" em vídeos cujo título tem letras especiais (negrito matemático, emojis etc.): o limite do Linux é de 255 *bytes* por nome, e essas letras ocupam 4 bytes cada. Agora os nomes são cortados por bytes.
 - Se mesmo assim o nome ficar comprido demais, o Zapt tenta de novo sozinho com um nome curto (título cortado + id do vídeo).

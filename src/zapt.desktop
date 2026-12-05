@@ -1,0 +1,26 @@
+[Desktop Entry]
+Type=Application
+Name=Zapt
+Comment=Baixa músicas e vídeos e converte para compartilhar
+Comment[en]=Download music (MP3) and videos (MP4)
+Exec=zapt %U
+Icon=zapt
+Terminal=false
+Categories=AudioVideo;Network;
+Actions=Musica;Video;Converter;Atualizar;
+
+[Desktop Action Musica]
+Name=Baixar música
+Exec=zapt --gui-musica
+
+[Desktop Action Video]
+Name=Baixar vídeo
+Exec=zapt --gui-video
+
+[Desktop Action Converter]
+Name=Converter arquivo para compartilhar
+Exec=zapt --gui-converter
+
+[Desktop Action Atualizar]
+Name=Atualizar o yt-dlp
+Exec=zapt --gui-atualizar
