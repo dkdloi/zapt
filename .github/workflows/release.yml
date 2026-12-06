@@ -62,12 +62,16 @@ jobs:
             exit 1
           fi
           bash criar-zapt-appimage.sh
+          test -f zapt-x86_64.AppImage.zsync
           mkdir -p dist
           mv zapt-x86_64.AppImage "dist/Zapt-${VERSION}-x86_64.AppImage"
+          mv zapt-x86_64.AppImage.zsync "dist/Zapt-${VERSION}-x86_64.AppImage.zsync"
+          sed -i "s|^Filename: .*|Filename: Zapt-${VERSION}-x86_64.AppImage|" "dist/Zapt-${VERSION}-x86_64.AppImage.zsync"
+          sed -i "s|^URL: .*|URL: Zapt-${VERSION}-x86_64.AppImage|" "dist/Zapt-${VERSION}-x86_64.AppImage.zsync"
           bash packaging/deb.sh "dist/Zapt-${VERSION}-x86_64.AppImage" "$VERSION" dist
           cp THIRD_PARTY_NOTICES.md dist/
           cp packaging/licenses/GPL-3.0.txt dist/GPL-3.0.txt
-          (cd dist && sha256sum -- *.AppImage *.deb > SHA256SUMS)
+          (cd dist && sha256sum -- *.AppImage *.deb *.zsync > SHA256SUMS)
           ls -lh dist
 
       - name: Guardar os arquivos
