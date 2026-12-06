@@ -3,6 +3,14 @@
 O número da versão é a data (`ano.mês.dia`). O arquivo `VERSION` guarda a versão mais recente;
 o Zapt confere esse arquivo de vez em quando e avisa quando há uma nova.
 
+## 2026.12.06.1
+- **Gear Lever reconhece a origem sozinho:** o AppImage agora traz embutido o endereço de atualização do
+  GitHub (`gh-releases-zsync|dkdloi|zapt|latest|Zapt-*-x86_64.AppImage.zsync`). Quem adiciona o AppImage
+  no Gear Lever não precisa mais preencher repositório e nome do arquivo à mão.
+- O release passa a publicar também o arquivo `.zsync`; é dele que o Gear Lever lê a identificação da
+  versão para saber se há uma nova.
+- Nenhuma mudança no comportamento do app em si.
+
 ## 2026.12.06
 - **AppImage e .deb prontos:** a Action de release monta os dois a cada tag `v...` e anexa na página de Releases. Quem quiser só baixar e clicar não precisa mais rodar o script no terminal.
 - **`.deb`:** instala o Zapt no menu de aplicativos, com ícone, atalhos e os avisos de licença. O AppImage continua disponível para quem prefere não instalar.
