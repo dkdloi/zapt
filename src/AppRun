@@ -4,7 +4,7 @@ HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 export PATH="$HERE/usr/bin:$PATH"
 export LC_NUMERIC=C
 
-ZAPT_VERSION="2026.12.06"
+ZAPT_VERSION="2026.12.06.1"
 APP_SHARE="$HERE/usr/share/ytdlp-app"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/yt-dlp-appimage"
 USER_BIN="$DATA_DIR/yt-dlp"            # cópia do yt-dlp que o app atualiza
