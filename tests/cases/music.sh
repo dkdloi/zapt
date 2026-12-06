@@ -2,7 +2,7 @@
 # Música: um link, formato e qualidade padrão (MP3 192), confirmação e resumo.
 . "$(dirname "$0")/../lib.sh"
 t_setup
-set_links "https://x.test/watch?v=m1"; zrule 'Pronto' n
+set_links "https://x.test/watch?v=m1"; zrule_basic
 run_app --gui-musica
 echo "== música (MP3)"
 check "baixou o arquivo na pasta de músicas" has_file "$T/Musica/Titulo m1.mp3"

@@ -22,13 +22,13 @@ check "apaga por prefixo e preserva o resto" test -z "$(unit 'pref_get last_um')
 
 echo "== memória das últimas escolhas"
 t_setup; P="$T/data/yt-dlp-appimage/prefs"
-set_links "https://x.test/watch?v=pf1"; zrule 'Pronto' n
+set_links "https://x.test/watch?v=pf1"; zrule_basic
 zrule 'qualidade \(mp3\)' 128
 run_app --gui-musica
 check "baixou com 128K" dl_has "--audio-quality 128K"
 check "guardou a qualidade" grep -q '^last_audio_q=128$' "$P"
 check "guardou o formato" grep -q '^last_audio_fmt=mp3$' "$P"
-: >"$FAKE_LOG"; : >"$ZRULES"; zrule 'Pronto' n
+: >"$FAKE_LOG"; : >"$ZRULES"; zrule_basic
 set_links "https://x.test/watch?v=pf2"
 run_app --gui-musica
 check "na vez seguinte, sem escolher, repete 128K" dl_has "--audio-quality 128K"

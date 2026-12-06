@@ -5,9 +5,15 @@
 #   ZRULES = arquivo de regras "regex<TAB>resposta" (casa com todos os argumentos da chamada; vale a 1ª que casar)
 #   ZQ     = fila de respostas (uma por linha), usada se nenhuma regra casar
 #   ZCHECK = (opcional) arquivo com os ids a devolver nas listas de marcar (checklist); sem ele, devolve todos
+#   ZPID   = arquivo com o pid do app em teste (para interrompê-lo quando aparece uma janela sem regra)
 #   ZTEXT  = arquivo com o texto devolvido pela janela de colar links (--text-info --editable)
 #   ZERRTXT= onde guardar o texto mostrado na janela de erro (--text-info sem --editable)
-# Sem regra nem fila: pergunta (question) = sim; lista de opções = a opção já marcada; checklist = tudo marcado.
+# Sem regra nem fila:
+#   - pergunta (--question), campo de texto, seletor de arquivo e lista simples (menu): FALHA DE PROPÓSITO. Registra
+#     "SEM-REGRA ..." no log, escreve no stderr e responde "não/cancelar" (código 1); o run_app do lib.sh transforma
+#     isso em falha do teste. Assim uma pergunta nova que o teste não previu nunca é aceita em silêncio.
+#   - lista de escolha única (--radiolist): a opção já marcada (equivale a clicar em "Continuar");
+#   - checklist: tudo marcado.
 # Como o zenity de verdade (GOption), recusa argumento solto que comece com "-" e não seja opção conhecida
 # (ex.: um nome de arquivo "-video.mkv" passado como linha de lista).
 mode=""; kind=""; editable=0; fname=""; pos=()
@@ -46,11 +52,22 @@ if [ "$have" = 0 ] && [ "$takes_queue" = 1 ] && [ -s "${ZQ:-/nonexistent}" ]; th
     answer="$(head -n1 "$ZQ")"; sed -i 1d "$ZQ"; have=1
 fi
 
+# pergunta que nenhuma regra nem a fila reconhecem: falha de propósito (ver o cabeçalho)
+needs_answer=0
+case "$mode:$kind" in question:* | entry:* | file:* | list:) needs_answer=1 ;; esac
+if [ "$have" = 0 ] && [ "$needs_answer" = 1 ]; then
+    { printf 'SEM-REGRA %s' "$mode:$kind"; printf ' %q' "$@"; echo; } >>"${ZLOG:-/dev/null}"
+    echo "zenity falso: nenhuma regra reconhece esta janela: $all" >&2
+    # responder "não" faria o app repetir a pergunta (ex.: "Baixar com estas opções?" volta ao menu e pergunta de novo),
+    # então o teste é interrompido aqui: o app recebe SIGTERM (pid em $ZPID, gravado pelo run_app)
+    [ -s "${ZPID:-/nonexistent}" ] && kill -TERM "$(cat "$ZPID")" 2>/dev/null
+    exit 1
+fi
+
 case "$mode" in
     progress) cat >/dev/null; exit 0 ;;
     info) exit 0 ;;
-    question)
-        if [ "$have" = 1 ]; then [ "$answer" = y ]; else exit 0; fi ;;
+    question) [ "$answer" = y ] ;;
     textinfo)
         if [ "$editable" = 1 ]; then
             [ -s "${ZTEXT:-/nonexistent}" ] || exit 1

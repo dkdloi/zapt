@@ -11,6 +11,24 @@ converter o resultado para caber nos limites de envio do Discord, WhatsApp e out
 Um único script gera o AppImage já com [yt-dlp](https://github.com/yt-dlp/yt-dlp), ffmpeg, Deno e jq dentro.
 Feito para Ubuntu, Zorin OS e derivados (x86_64).
 
+## Baixar pronto (sem terminal)
+
+Na página de [Releases](https://github.com/dkdloi/zapt/releases) ficam os arquivos já montados:
+
+- **Ubuntu, Zorin, Debian e derivados:** baixe o arquivo `.deb` e dê dois cliques. Ele instala o
+  Zapt no menu de aplicativos, com ícone e atalhos. Se preferir pelo terminal:
+  `sudo apt install ./zapt_<versão>_amd64.deb`.
+- **Qualquer Linux x86_64:** baixe o `Zapt-<versão>-x86_64.AppImage`. Se o gerenciador de arquivos
+  não abrir com dois cliques, clique com o botão direito > **Propriedades** > **Permissões** >
+  **Permitir execução**, ou rode `chmod +x Zapt-<versão>-x86_64.AppImage`.
+- O `.deb` precisa do `zenity` para as janelas (ele é instalado como dependência) e usa o AppImage
+  por dentro. O AppImage funciona sozinho, sem instalar.
+- Os arquivos são gerados automaticamente pela Action de release. As licenças das ferramentas
+  embutidas estão em [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
+O AppImage baixado do GitHub **não vem com permissão de execução**; por isso o `.deb` é o caminho
+mais direto para quem quer só clicar duas vezes.
+
 ## O que ele faz
 
 - **Baixar música ou vídeo** escolhendo formato (MP3, M4A, Opus, FLAC; MP4, MKV, WebM) e qualidade.
@@ -58,7 +76,10 @@ Feito para Ubuntu, Zorin OS e derivados (x86_64).
 - **Atalho no menu de aplicativos**, com ações rápidas (Música, Vídeo, Converter, Atualizar).
 - Funciona em **janelas (zenity)** ou, sem ele, **no terminal**.
 
-## Como usar
+## Gerar o AppImage pelo terminal
+
+Se você só quer usar, prefira os arquivos prontos dos [Releases](https://github.com/dkdloi/zapt/releases).
+Para gerar o seu (ou atualizar), use o script:
 
 ```bash
 curl -L -o criar-zapt-appimage.sh https://raw.githubusercontent.com/dkdloi/zapt/main/criar-zapt-appimage.sh
@@ -89,9 +110,18 @@ Para a aceleração por hardware em vídeo Intel, pode ser preciso `sudo apt ins
 
 ### Atualizando o Zapt
 
-Rode o script de novo: os downloads ficam em `~/.cache/zapt` (cerca de 215 MB) e só o que tiver versão nova é
-baixado, então o rebuild leva segundos. O AppImage anterior é guardado como `zapt-x86_64.AppImage.anterior`.
+Se você usa o `.deb` ou o AppImage dos Releases, baixe a versão nova na página de
+[Releases](https://github.com/dkdloi/zapt/releases); o app também avisa quando há uma versão nova.
+Para gerar de novo pelo script, os downloads ficam em `~/.cache/zapt` (cerca de 215 MB) e só o que
+tiver versão nova é baixado, então o rebuild leva segundos. O AppImage anterior é guardado como
+`zapt-x86_64.AppImage.anterior`.
 Para atualizar só o yt-dlp, use **Mais opções > Atualizar** dentro do app.
+
+## Windows
+
+A versão Windows ainda está em desenvolvimento. O plano é publicar um instalador `.exe` quando ela
+tiver paridade com a versão Linux (download, playlists, conversão, legendas, cookies, atalhos etc.).
+Não há previsão de data.
 
 ## Aviso
 
@@ -101,6 +131,8 @@ respeitar os termos dos serviços e as leis de direitos autorais do seu país.
 ## Licenças
 
 O código deste repositório está sob a licença [MIT](LICENSE).
-O script **baixa** ferramentas de terceiros, cada uma com a sua licença:
+Os pacotes prontos dos Releases incluem ferramentas de terceiros, cada uma com a sua licença:
 yt-dlp (Unlicense), ffmpeg (build GPL do projeto yt-dlp), jq (MIT), Deno (MIT) e appimagetool (MIT).
-Este repositório não distribui nenhum desses binários.
+As licenças, os direitos autorais e os links para o código-fonte estão em
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+O repositório não guarda esses binários; eles são baixados no momento do build.

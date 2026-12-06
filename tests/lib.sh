@@ -23,20 +23,25 @@ t_setup() {   # cria um AppDir de teste isolado em $T (HOME, dados e fila de res
     printf '#!/bin/sh\ncase "$1" in MUSIC) echo "%s/Musica" ;; VIDEOS) echo "%s/Videos" ;; *) echo "%s" ;; esac\n' "$T" "$T" "$T/home" >"$T/stub/xdg-user-dir"
     printf '#!/bin/sh\nexit 0\n' >"$T/stub/xdg-open"
     chmod +x "$T/stub/xdg-user-dir" "$T/stub/xdg-open"
-    ZQ="$T/zq"; ZLOG="$T/z.log"; ZRULES="$T/zrules"; ZTEXT="$T/ztext"; ZCHECK="$T/zcheck"; ZERRTXT="$T/zerr.txt"
+    ZQ="$T/zq"; ZLOG="$T/z.log"; ZRULES="$T/zrules"; ZTEXT="$T/ztext"; ZCHECK="$T/zcheck"; ZPID="$T/app.pid"; ZERRTXT="$T/zerr.txt"
     FAKE_LOG="$T/fake.log"; FAKE_STATE="$T/fakestate"; : >"$ZQ"; : >"$ZLOG"; : >"$ZRULES"; : >"$FAKE_LOG"
 }
 t_cleanup() { [ -n "${T:-}" ] && rm -rf "$T"; }
 
 zq() { printf '%s\n' "$@" >>"$ZQ"; }   # enfileira respostas do zenity falso (usadas se nenhuma regra casar)
 zrule() { printf '%s\t%s\n' "$1" "$2" >>"$ZRULES"; }   # regra: regex (casa com os argumentos do zenity) -> resposta
+zrule_basic() { zrule 'Baixar (com estas|[0-9]+ itens)' y; zrule 'Pronto' n; }   # confirma o download; fecha o resumo sem converter
 zcheck() { printf '%s\n' "$@" >"$ZCHECK"; }             # ids que o zenity falso marca nas listas de marcar
 set_links() { printf '%s\n' "$@" >"$ZTEXT"; }          # links "colados" na janela de links
 
 run_app() {   # roda o AppRun de teste sem terminal (força a interface de janelas); guarda saída em $T/out.log
     ( cd "$T" && env HOME="$T/home" XDG_DATA_HOME="$T/data" DISPLAY=:99 PATH="$T/stub:$PATH" \
-        ZQ="$ZQ" ZLOG="$ZLOG" ZRULES="$ZRULES" ZTEXT="$ZTEXT" ZCHECK="$ZCHECK" ZERRTXT="$ZERRTXT" \
-        FAKE_LOG="$FAKE_LOG" FAKE_STATE="$FAKE_STATE" ZAPT_RETRY_PAUSE=0 "${RUN_ENV[@]}" timeout 120 bash "$T/app/AppRun" "$@" </dev/null >"$T/out.log" 2>&1 )
+        ZQ="$ZQ" ZLOG="$ZLOG" ZRULES="$ZRULES" ZTEXT="$ZTEXT" ZCHECK="$ZCHECK" ZPID="$ZPID" ZERRTXT="$ZERRTXT" \
+        FAKE_LOG="$FAKE_LOG" FAKE_STATE="$FAKE_STATE" ZAPT_RETRY_PAUSE=0 "${RUN_ENV[@]}" \
+        bash -c 'echo $$ >"$ZPID"; exec timeout 120 bash "$@"' _ "$T/app/AppRun" "$@" </dev/null >"$T/out.log" 2>&1 )
+    local u
+    while IFS= read -r u; do bad "janela sem regra no zenity falso: ${u:0:160}"; done < <(grep -a '^SEM-REGRA' "$ZLOG" | sort -u)
+    return 0
 }
 
 mk_video() {   # caminho -> vídeo mkv/H.264 de 1 s (precisa ser convertido para caber em MP4/H.264 do preset)

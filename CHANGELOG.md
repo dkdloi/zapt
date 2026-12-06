@@ -3,6 +3,16 @@
 O número da versão é a data (`ano.mês.dia`). O arquivo `VERSION` guarda a versão mais recente;
 o Zapt confere esse arquivo de vez em quando e avisa quando há uma nova.
 
+## 2026.12.06
+- **AppImage e .deb prontos:** a Action de release monta os dois a cada tag `v...` e anexa na página de Releases. Quem quiser só baixar e clicar não precisa mais rodar o script no terminal.
+- **`.deb`:** instala o Zapt no menu de aplicativos, com ícone, atalhos e os avisos de licença. O AppImage continua disponível para quem prefere não instalar.
+- **Licenças:** os pacotes prontos trazem `THIRD_PARTY_NOTICES.md` e o texto da GPL do ffmpeg.
+- Nenhuma mudança no comportamento do app.
+
+## 2026.12.05.1
+- Legenda com erro 429: o Zapt agora vai direto para o vídeo sem legendas, sem antes repetir o download com o formato alternativo. Uma tentativa a menos ao YouTube, que já está limitando os pedidos.
+- Conversão de pasta: a lista mostra o nome real do arquivo, inclusive quando tem `|` (antes aparecia `¦`).
+
 ## 2026.12.05
 - Corrige a conversão de pasta com arquivos cujo nome tem `|`: o caminho era cortado no `|`, o arquivo era tratado como música ou falhava. Agora os nomes ficam em arrays e a lista só troca `|` por `¦` na tela.
 - Nomes com TAB ou começando com `-` também passam: na lista, o `-` ganha um `./` na frente para o zenity não tomar o nome por uma opção.

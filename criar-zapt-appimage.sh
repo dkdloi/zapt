@@ -174,7 +174,7 @@ HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 export PATH="$HERE/usr/bin:$PATH"
 export LC_NUMERIC=C
 
-ZAPT_VERSION="2026.12.05"
+ZAPT_VERSION="2026.12.06"
 APP_SHARE="$HERE/usr/share/ytdlp-app"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/yt-dlp-appimage"
 USER_BIN="$DATA_DIR/yt-dlp"            # cópia do yt-dlp que o app atualiza
@@ -672,6 +672,7 @@ ui_checklist() {
     if [ "$UI" = gui ]; then
         for row in "${rows[@]}"; do
             IFS='|' read -r id c1 c2 <<<"$row"
+            c1="${c1//$'\x1f'/|}"; c2="${c2//$'\x1f'/|}"
             args+=(TRUE "$id" "$c1" "$c2")
         done
         zenity --list --checklist --title="$title" --text="$text" --width=840 --height=620 \
@@ -685,6 +686,7 @@ ui_checklist() {
         for row in "${rows[@]}"; do
             n=$((n + 1))
             IFS='|' read -r id c1 c2 <<<"$row"
+            c1="${c1//$'\x1f'/|}"; c2="${c2//$'\x1f'/|}"
             printf ' %3d) %s  [%s]\n' "$n" "$c1" "$c2" >&2
         done
         printf '\nDigite os números a baixar (ex.: 1,3,5-8), "menos 2,4" para tirar alguns,\n"todos" ou Enter para todos.   0 = voltar\n' >&2
@@ -1801,14 +1803,22 @@ transient_err() {
     grep -aqiE 'HTTP Error (403|429|5[0-9][0-9])|too many requests|timed out|connection reset|connection aborted|temporary failure|unable to connect|incompleteread|EOF occurred|remote end closed|name resolution' "$WORKD/lasterr"
 }
 
-# Uma rodada: formato escolhido -> plano B de formato -> só o vídeo, sem legendas
+# A última falha do yt-dlp foi ao baixar as LEGENDAS (ex.: erro 429 do YouTube)? O plano B de formato não adianta nesse caso.
+subs_err() {
+    [ -s "$WORKD/lasterr" ] || return 1
+    grep -aqiE 'unable to download (video )?subtitles|subtitles?.*(429|too many requests)' "$WORKD/lasterr"
+}
+
+# Uma rodada: formato escolhido -> plano B de formato -> só o vídeo, sem legendas.
+# Se a falha foi nas legendas, vai direto para "só o vídeo, sem legendas" (sem gastar o plano B de formato).
 ydl_once() {
-    local url="$1" nl=() rc fb=()
+    local url="$1" nl=() rc fb=() skip_fb=0
     shift
     [ "$UI" = gui ] && nl=(--newline)
     yt_run "${nl[@]}" "${YARGS[@]}" "$@" --print-to-file "after_move:filepath" "$SAVED" "$url"
     rc=$?
-    if [ "$rc" -ne 0 ] && [ -n "$YFALLBACK" ]; then
+    if [ "$rc" -ne 0 ] && yargs_has_subs && subs_err; then skip_fb=1; fi
+    if [ "$rc" -ne 0 ] && [ -n "$YFALLBACK" ] && [ "$skip_fb" = 0 ]; then
         printf '\nA primeira tentativa falhou; tentando de outro jeito...\n'
         [ "${RUN_KIND:-}" = dl ] && printf '%s' "Tentando de outro jeito…" >"$WORKD/runtext"
         fb=("${YARGS[@]}")
@@ -2862,11 +2872,11 @@ Incluir também as subpastas?" "Incluir subpastas" "Só esta pasta" n && rec=1
     [ $? -eq 130 ] && return 0
     [ -s "$WORKD/folder.rec" ] || { ui_info "Não consegui ler nenhum desses arquivos como vídeo ou áudio."; return 0; }
     rows=""
-    # Os nomes de arquivo ficam em arrays (nunca em linhas separadas por "|"); só o texto mostrado na lista é adaptado.
+    # Os nomes de arquivo ficam em arrays (nunca em linhas separadas por "|"); a seleção volta pelo índice. Na lista aparece o nome real.
     while IFS= read -r -d '' i && IFS= read -r -d '' f && IFS= read -r -d '' kind && IFS= read -r -d '' dur && IFS= read -r -d '' size; do
         FOL_PATH[i]="$f"; FOL_KIND[i]="$kind"; nfiles=$((nfiles + 1))
         shown="${f#"$dir"/}"
-        shown="${shown//[$'\n\r\t']/ }"; shown="${shown//|/¦}"
+        shown="${shown//[$'\n\r\t']/ }"; shown="${shown//|/$'\x1f'}"   # "|" separa as colunas da linha; viaja como \x1f e o ui_checklist devolve o "|"
         case "$shown" in -*) shown="./$shown" ;; esac   # o zenity tomaria "-nome" por uma opção
         rows+="$i|$shown|$([ "$kind" = video ] && echo vídeo || echo música) · $(fmt_dur "$dur") · $(fmt_mb "$size")"$'\n'
     done <"$WORKD/folder.rec"

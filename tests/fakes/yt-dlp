@@ -6,6 +6,7 @@
 #   FAKE_VER        versão exibida por --version
 #   FAKE_SUBS       manual | auto | none: que legendas o vídeo "tem" (padrão none)
 #   FAKE_SUBS429    se definida: pedir legendas (--write-subs) falha com HTTP 429
+#   FAKE_FAIL_PRIMARY  se definida: o download com o formato principal (-f com "136+140") falha com "format not available"
 #   FAKE_FAIL_ID    id do vídeo que sempre falha com erro definitivo ("Video unavailable")
 #   FLAKY_N         as N primeiras tentativas de cada vídeo falham com 429 (erro passageiro)
 #   FAKE_PLAYLIST_N quantos itens tem a playlist (padrão 3: p1, p2, p3)
@@ -61,6 +62,9 @@ if [ -n "${FLAKY_N:-}" ] && [ -n "${FAKE_STATE:-}" ]; then
     if [ "$n" -le "$FLAKY_N" ]; then
         echo "ERROR: unable to download video data: HTTP Error 429: Too Many Requests" >&2; exit 1
     fi
+fi
+if [ -n "${FAKE_FAIL_PRIMARY:-}" ] && [[ "$(vallast -f)" == *136+140* ]]; then
+    echo "ERROR: [youtube] $id: Requested format is not available" >&2; exit 1
 fi
 if has --write-subs && [ -n "${FAKE_SUBS429:-}" ]; then
     echo "ERROR: Unable to download video subtitles for 'pt-BR': HTTP Error 429: Too Many Requests" >&2; exit 1

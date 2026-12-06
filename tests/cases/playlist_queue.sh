@@ -5,7 +5,7 @@
 Q() { echo "$T/data/yt-dlp-appimage/fila-pendente.sh"; }
 P() { echo "$T/Musica/Lista Teste/Titulo $1.mp3"; }
 
-t_setup; set_links "https://x.test/playlist?list=PL1"; zrule 'Pronto' n; RUN_ENV=(FAKE_FAIL_ID=p2)
+t_setup; set_links "https://x.test/playlist?list=PL1"; zrule_basic; RUN_ENV=(FAKE_FAIL_ID=p2)
 run_app --gui-musica
 echo "== playlist com uma faixa que falha"
 check "baixou a faixa 1 (em subpasta com o nome da lista)" has_file "$(P p1)"
@@ -18,14 +18,14 @@ check "o app já tinha tentado a faixa que falha só uma vez (erro definitivo n�
 
 echo "== retomada da fila"
 rm -f "$ZTEXT"; : >"$FAKE_LOG"; : >"$ZLOG"; : >"$ZRULES"
-zrule 'Ficou uma fila' continuar; zrule 'Pronto' n; RUN_ENV=()
+zrule 'Ficou uma fila' continuar; zrule_basic; RUN_ENV=()
 run_app --gui-musica
 check "baixou a faixa 2" has_file "$(P p2)"
 check "só baixou a que faltava" test "$(dl_calls)" -eq 1
 check "apagou a fila pendente" no_file "$(Q)"
 
 echo "== descartar a fila"
-t_setup; set_links "https://x.test/playlist?list=PL1"; zrule 'Pronto' n; RUN_ENV=(FAKE_FAIL_ID=p2)
+t_setup; set_links "https://x.test/playlist?list=PL1"; zrule_basic; RUN_ENV=(FAKE_FAIL_ID=p2)
 run_app --gui-musica
 rm -f "$ZTEXT"; : >"$FAKE_LOG"; : >"$ZRULES"; zrule 'Ficou uma fila' descartar; RUN_ENV=()
 run_app --gui-musica

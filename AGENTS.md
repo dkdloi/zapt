@@ -25,8 +25,12 @@ src/                     FONTES (edite aqui)
   zapt.desktop zapt.svg zapt.png   entrada de menu e ícones (o PNG é embutido em base64)
 build.sh                 remonta criar-zapt-appimage.sh a partir de src/
 criar-zapt-appimage.sh   GERADO por build.sh (é o que o usuário baixa e roda); nunca edite à mão
+packaging/deb.sh         monta o .deb a partir do AppImage (não mexe no script gerado)
+packaging/licenses/      textos de licença de terceiros (GPL do ffmpeg)
+THIRD_PARTY_NOTICES.md   licenças e fontes das ferramentas embutidas nos pacotes
 tests/                   testes de integração (ver seção 5)
-.github/workflows/tests.yml   a Action que roda tudo no GitHub
+.github/workflows/tests.yml     a Action que roda os testes no GitHub
+.github/workflows/release.yml   a Action que monta AppImage + .deb e anexa ao Release
 VERSION CHANGELOG.md README.md LICENSE zapt.svg AGENTS.md AUDITORIA.md
 ```
 **Fluxo de trabalho:** edite `src/…` → `bash build.sh` (rode com `bash`; em alguns ambientes a pasta não aceita
@@ -35,7 +39,8 @@ executar direto) → `bash tests/run.sh`. A Action falha se `criar-zapt-appimage
 O script gerado baixa as dependências (cache em `~/.cache/zapt`; opções `--sem-cache`, `--limpar-cache`,
 `--sem-deno`, `--sem-ffmpeg`, `--so-dependencias`), escreve o app por heredocs com aspas (nada é expandido)
 e roda o `appimagetool`. `AUDITORIA.md` guarda os achados de segurança/concorrência/idempotência (itens 2 a 9
-ainda abertos; o item 1 foi corrigido em 2026.12.05).
+ainda abertos; o item 1 foi corrigido em 2026.12.05). Na lista de conversão de pasta o nome real aparece
+(inclusive com `|`): a coluna usa `\x1f` no lugar de `|` e o `ui_checklist` desfaz isso ao mostrar.
 
 ## 3. Regras de trabalho
 - Sempre rode `bash -n` no AppRun e no script gerado; use `shellcheck` se disponível.
@@ -67,7 +72,8 @@ ainda abertos; o item 1 foi corrigido em 2026.12.05).
 3. ffmpeg novo aplica `-pass 2` a todos os encoders → usar `-pass:v`.
 4. appimagetool "continuous" exige `.DirIcon` em **PNG** (SVG dá erro).
 5. Legendas: pedir legenda automática causa HTTP 429 no YouTube → só legendas do autor; se der
-   429 nas legendas, baixa o vídeo sem elas e avisa.
+   429 nas legendas (`subs_err`), o `ydl_once` vai **direto** para o vídeo sem legendas (2 tentativas, sem o plano
+   B de formato) e avisa. Falhas que não são de legenda ainda usam o plano B de formato.
 6. Prefs: arquivo `$DATA_DIR/prefs` (`chave=valor`) via `pref_get/pref_set`. Chaves: memory,
    last_*/fixed_*, update_check, app_update_check, app_update_seen, update_seen, hw, cookies,
    dir_musica, dir_video, dest_ask, name_tpl (titulo|canal|data|artista), meta_clean,
@@ -89,15 +95,19 @@ tests/fakes/yt-dlp       yt-dlp falso: --version, -J (vídeo e playlist) e downl
 tests/cases/             folder_names, folder_lookalike, music, video, playlist_queue, retry, prefs
 ```
 **zenity falso.** Responde por **regras**: `zrule 'regex' resposta` (o regex casa com todos os argumentos da
-chamada; vale a primeira que casar). Sem regra: usa a fila `zq`; sem fila: pergunta = sim, lista de opções =
-a marcada, checklist = tudo (ou os ids de `zcheck`). Links colados: `set_links URL…`. O texto da janela de erro
+chamada; vale a primeira que casar). Sem regra: usa a fila `zq`. Sem fila: lista de escolha única (radiolist) = a
+opção já marcada (como clicar em "Continuar") e checklist = tudo (ou os ids de `zcheck`); já **pergunta, campo de
+texto, seletor de arquivo e menu sem regra FALHAM de propósito**: o zenity falso grava `SEM-REGRA …` no log, mata o app
+(responder "não" faria o app repetir a pergunta para sempre) e o `run_app` registra uma FALHA com o texto da janela.
+Para uma pergunta nova, acrescente a regra (`zrule_basic` cobre "Baixar … ?" = sim e "Pronto!" = não).
+Links colados: `set_links URL…`. O texto da janela de erro
 vai para `$ZERRTXT`. Prefira regras à fila: respostas sobrando na fila desalinham o teste seguinte.
 O `tests/lib.sh` **fixa `LC_ALL=C.UTF-8`** (e aborta se esse locale não existir). O `$ZLOG` grava os argumentos com
 `%q`, e o `%q` do bash escreve acentos de forma diferente conforme o locale (`a¦b` em UTF-8, `a\302\246b` em `C`):
 foi isso que fez um teste passar localmente e falhar na Action. Mesmo com o locale fixo, prefira procurar no log
 trechos sem acento sempre que der.
 **yt-dlp falso.** Variáveis: `FAKE_SUBS=manual|auto|none`, `FAKE_SUBS429`, `FAKE_FAIL_ID` (erro definitivo),
-`FLAKY_N` (as N primeiras tentativas dão 429), `FAKE_PLAYLIST_N`, `FAKE_VER`. Passe com `RUN_ENV=(VAR=valor)`
+`FLAKY_N` (as N primeiras tentativas dão 429), `FAKE_FAIL_PRIMARY` (o formato principal falha; testa o plano B de formato), `FAKE_PLAYLIST_N`, `FAKE_VER`. Passe com `RUN_ENV=(VAR=valor)`
 antes de `run_app`. Todas as chamadas vão para `$FAKE_LOG` (`dl_calls` conta os downloads). O arquivo criado
 usa o último `-P`/`-o`, como o yt-dlp de verdade. Ids de teste: `m1` (música), `v1…v4`, `r1…r3`, playlist `p1…p3`.
 **Como acrescentar um caso:** copie `tests/cases/music.sh`, ajuste `set_links`/`zrule`/`RUN_ENV`, rode
@@ -112,15 +122,21 @@ recorte que só aparece em certos casos; cache de atualização consumindo respo
 (o yt-dlp falso grava bytes quaisquer, não um vídeo de verdade).
 **Action (`.github/workflows/tests.yml`)**, a cada push/PR: `bash -n`; shellcheck só em erros (`-S error`: o
 `AppRun` ainda tem 8 avisos antigos no nível `warning`, e **não deve ganhar nenhum novo**); `build.sh` ==
-script publicado; `bash tests/run.sh`.
+script publicado; `bash tests/run.sh`; e um teste rápido do `.deb` com um AppImage falso (sem montar o AppImage).
+**Action de release (`.github/workflows/release.yml`)**: dispara em tag `v*` ou `workflow_dispatch` com a tag.
+Confere que a tag bate com `VERSION`, roda os testes, monta o AppImage com `criar-zapt-appimage.sh`, monta o
+`.deb` com `packaging/deb.sh`, gera `SHA256SUMS` e anexa tudo ao Release com `gh` (cria rascunho se não existir).
+O AppImage publicado **não** foi testado em Ubuntu real pela Action; ela só monta e empacota.
 
 ## 6. Plano combinado (ordem)
-1. Testes de integração no repositório (`tests/` + Action).
+1. Testes de integração no repositório (`tests/` + Action). **Concluído** (2026.12.05; Action verde).
 2. Passada de segurança nas entradas externas (títulos/URLs/nomes em comandos e jq; verificação do
    que é baixado nas atualizações; cookies fora do relatório e com permissão 600).
 3. Escrita atômica (arquivo temporário + `mv`) e `flock` em prefs/histórico/fila (duas instâncias).
 4. Auditoria de idempotência (retry, retomar fila, converter de novo sem duplicar/sobrescrever).
 5. Modularizar o AppRun (só depois dos testes).
-Ideias ainda não iniciadas (só se o usuário pedir): publicar o AppImage pronto nos Releases do
-GitHub por Action; porte para Windows.
+**Concluído em 2026.12.06:** publicar o AppImage pronto (e um `.deb`) nos Releases do GitHub por Action.
+**Ainda não iniciado (só se o usuário pedir):** porte para Windows. O plano combinado é um app Python/Tkinter
+separado em `windows/`, com paridade completa, instalador `.exe` e ferramentas baixadas na 1ª execução; só
+publicar quando a paridade estiver testada num Windows real.
 Primeiro faça uma **auditoria só de leitura** dos itens 2–4 e liste achados antes de alterar.
