@@ -1,0 +1,131 @@
+name: Windows
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "windows/**"
+      - ".github/workflows/windows.yml"
+    tags:
+      - "windows-*"
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Definir versÃ£o
+        shell: pwsh
+        run: |
+          $v = (Get-Content windows/VERSION -Raw).Trim()
+          "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8NoBOM
+
+      - name: Conferir versÃ£o
+        working-directory: windows
+        shell: pwsh
+        run: |
+          $file = (Get-Content VERSION -Raw).Trim()
+          python -c "from zapt.version import VERSION; import pathlib, sys; f=pathlib.Path('VERSION').read_text(encoding='utf-8').strip(); print('VERSION', f, 'modulo', VERSION); sys.exit(0 if f == VERSION else 1)"
+
+      - name: Testes do nÃºcleo
+        working-directory: windows
+        shell: pwsh
+        run: |
+          python -m compileall -q zapt zapt_cli.py zapt_gui.py
+          python -m unittest discover -s tests -v
+
+      - name: Instalar PyInstaller
+        shell: pwsh
+        run: python -m pip install --upgrade pip pyinstaller
+
+      - name: Montar os .exe
+        shell: pwsh
+        run: |
+          python -m PyInstaller --noconfirm --clean --onefile --windowed `
+            --name Zapt --icon windows/zapt.ico `
+            --distpath windows/dist --workpath windows/build --specpath windows/build `
+            windows/zapt_gui.py
+          python -m PyInstaller --noconfirm --clean --onefile --console `
+            --name zapt-cli --icon windows/zapt.ico `
+            --distpath windows/dist --workpath windows/build --specpath windows/build `
+            windows/zapt_cli.py
+          $v = (Get-Content windows/VERSION -Raw).Trim()
+          Copy-Item windows/dist/Zapt.exe "windows/dist/Zapt-$v-windows-x86_64.exe"
+          Copy-Item windows/dist/zapt-cli.exe "windows/dist/zapt-cli-$v-windows-x86_64.exe"
+
+      - name: Instalar Inno Setup
+        shell: pwsh
+        run: choco install innosetup -y --no-progress
+
+      - name: Montar o instalador
+        working-directory: windows
+        shell: pwsh
+        run: |
+          $v = (Get-Content VERSION -Raw).Trim()
+          $script = (Get-Content installer.iss -Raw).Replace('{{VERSION}}', $v)
+          Set-Content installer.build.iss $script -Encoding utf8NoBOM
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" installer.build.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Somar os arquivos
+        shell: pwsh
+        run: |
+          $v = (Get-Content windows/VERSION -Raw).Trim()
+          $names = @(
+            "Zapt-$v-windows-x86_64.exe",
+            "zapt-cli-$v-windows-x86_64.exe",
+            "Zapt-$v-setup.exe"
+          )
+          $lines = foreach ($name in $names) {
+            $path = "windows/dist/$name"
+            if (-not (Test-Path $path)) { throw "Faltou $path" }
+            $hash = (Get-FileHash $path -Algorithm SHA256).Hash.ToLower()
+            "$hash  $name"
+          }
+          Set-Content windows/dist/SHA256SUMS.txt $lines -Encoding utf8NoBOM
+          Get-ChildItem windows/dist | Select-Object Name, Length
+
+      - name: Guardar os arquivos do build
+        uses: actions/upload-artifact@v4
+        with:
+          name: zapt-windows
+          path: |
+            windows/dist/Zapt-*-windows-x86_64.exe
+            windows/dist/zapt-cli-*-windows-x86_64.exe
+            windows/dist/Zapt-*-setup.exe
+            windows/dist/SHA256SUMS.txt
+
+      - name: Anexar ao Release (tag windows-*)
+        if: startsWith(github.ref, 'refs/tags/windows-')
+        uses: softprops/action-gh-release@v2
+        with:
+          name: "Zapt ${{ env.VERSION }} (Windows)"
+          draft: true
+          prerelease: true
+          body: |
+            VersÃ£o para Windows do Zapt (ainda em teste; nÃ£o publique sem validar).
+
+            **Arquivos**
+            - `Zapt-*-windows-x86_64.exe`: versÃ£o sem console. Guarda os dados em
+              `%LOCALAPPDATA%\Zapt`; crie um `portable.txt` ao lado do `.exe` para usar a pasta `ZaptData`.
+            - `zapt-cli-*-windows-x86_64.exe`: mesma versÃ£o para linha de comando.
+            - `Zapt-*-setup.exe`: instalador por usuÃ¡rio (sem pedir senha de administrador).
+            - `SHA256SUMS.txt`: confira com `Get-FileHash` no PowerShell.
+
+            Na primeira execuÃ§Ã£o o app baixa yt-dlp e ffmpeg do GitHub e confere o SHA-256.
+            O Windows pode avisar que o programa nÃ£o tem assinatura digital; isso Ã© esperado
+            nesta fase e nÃ£o serÃ¡ publicado como versÃ£o estÃ¡vel antes do teste em Windows real.
+          files: |
+            windows/dist/Zapt-*-windows-x86_64.exe
+            windows/dist/zapt-cli-*-windows-x86_64.exe
+            windows/dist/Zapt-*-setup.exe
+            windows/dist/SHA256SUMS.txt
