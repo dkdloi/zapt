@@ -50,14 +50,19 @@ jobs:
       - name: Montar os .exe
         shell: pwsh
         run: |
+          # O --specpath muda a pasta do .spec, e o PyInstaller resolve o --icon
+          # em relação a ela; por isso o ícone vai em caminho absoluto.
+          $icon = (Resolve-Path windows/zapt.ico).Path
           python -m PyInstaller --noconfirm --clean --onefile --windowed `
-            --name Zapt --icon windows/zapt.ico `
+            --name Zapt --icon $icon `
             --distpath windows/dist --workpath windows/build --specpath windows/build `
             windows/zapt_gui.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           python -m PyInstaller --noconfirm --clean --onefile --console `
-            --name zapt-cli --icon windows/zapt.ico `
+            --name zapt-cli --icon $icon `
             --distpath windows/dist --workpath windows/build --specpath windows/build `
             windows/zapt_cli.py
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $v = (Get-Content windows/VERSION -Raw).Trim()
           Copy-Item windows/dist/Zapt.exe "windows/dist/Zapt-$v-windows-x86_64.exe"
           Copy-Item windows/dist/zapt-cli.exe "windows/dist/zapt-cli-$v-windows-x86_64.exe"
