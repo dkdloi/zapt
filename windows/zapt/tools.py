@@ -1,0 +1,286 @@
+"""Download e execução das ferramentas externas (yt-dlp, ffmpeg, ffprobe).
+
+As ferramentas são baixadas do GitHub na primeira execução e conferidas pelo
+SHA-256 publicado no próprio release. Se a rede falhar e já existir uma cópia
+boa no cache, o app continua funcionando com ela.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+import zipfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Callable
+
+from . import paths
+from .version import VERSION
+
+YTDLP_API = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
+FFMPEG_API = "https://api.github.com/repos/yt-dlp/FFmpeg-Builds/releases/latest"
+YTDLP_ASSET = "yt-dlp.exe"
+FFMPEG_ASSET = "ffmpeg-master-latest-win64-gpl.zip"
+TOOLS = ("yt-dlp.exe", "ffmpeg.exe", "ffprobe.exe")
+STAMP_NAME = "ferramentas.json"
+STAMP_MAX_AGE = 24 * 60 * 60  # 1 dia
+
+Progress = Callable[[int, int | None], None]
+
+
+class ToolError(RuntimeError):
+    """Falha ao baixar ou executar uma ferramenta externa."""
+
+
+@dataclass(frozen=True)
+class Asset:
+    name: str
+    url: str
+    sha256: str
+    tag: str
+
+
+def _request_json(url: str, timeout: int = 30) -> dict:
+    req = urllib.request.Request(
+        url,
+        headers={
+            "User-Agent": f"Zapt/{VERSION}",
+            "Accept": "application/vnd.github+json",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.load(resp)
+
+
+def find_asset(api_url: str, asset_name: str, timeout: int = 30) -> Asset:
+    data = _request_json(api_url, timeout=timeout)
+    tag = str(data.get("tag_name") or "")
+    for item in data.get("assets") or []:
+        if item.get("name") != asset_name:
+            continue
+        digest = str(item.get("digest") or "")
+        if digest.startswith("sha256:"):
+            digest = digest[len("sha256:") :]
+        if len(digest) != 64:
+            raise ToolError(
+                f"O release {tag} não publicou SHA-256 para {asset_name}; "
+                "download recusado por segurança."
+            )
+        return Asset(
+            name=asset_name,
+            url=str(item.get("browser_download_url") or ""),
+            sha256=digest.lower(),
+            tag=tag,
+        )
+    raise ToolError(f"Arquivo {asset_name} não encontrado no release {tag or api_url}.")
+
+
+def sha256_file(path: Path, progress: Progress | None = None) -> str:
+    digest = hashlib.sha256()
+    total = 0
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+            total += len(chunk)
+            if progress:
+                progress(total, None)
+    return digest.hexdigest()
+
+
+def download_file(
+    url: str,
+    target: Path,
+    expected_sha256: str,
+    progress: Progress | None = None,
+    timeout: int = 60,
+) -> Path:
+    """Baixa para .part, confere o SHA-256 e só então troca o arquivo final."""
+    target.parent.mkdir(parents=True, exist_ok=True)
+    part = target.with_name(target.name + ".part")
+    req = urllib.request.Request(url, headers={"User-Agent": f"Zapt/{VERSION}"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp, part.open("wb") as fh:
+            total_header = resp.headers.get("Content-Length")
+            total = int(total_header) if total_header and total_header.isdigit() else None
+            done = 0
+            while True:
+                chunk = resp.read(1024 * 1024)
+                if not chunk:
+                    break
+                fh.write(chunk)
+                done += len(chunk)
+                if progress:
+                    progress(done, total)
+        got = sha256_file(part)
+        if got.lower() != expected_sha256.lower():
+            raise ToolError(
+                f"SHA-256 não confere para {target.name}.\n"
+                f"esperado: {expected_sha256}\nrecebido: {got}"
+            )
+        os.replace(part, target)
+        return target
+    except Exception:
+        try:
+            part.unlink()
+        except OSError:
+            pass
+        raise
+
+
+def _stamp_path() -> Path:
+    return paths.tools_dir() / STAMP_NAME
+
+
+def _read_stamp() -> dict:
+    try:
+        with _stamp_path().open("r", encoding="utf-8") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _write_stamp(data: dict) -> None:
+    target = _stamp_path()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp = target.with_suffix(".json.tmp")
+    with tmp.open("w", encoding="utf-8", newline="\n") as fh:
+        json.dump(data, fh, ensure_ascii=False, indent=2)
+        fh.write("\n")
+    os.replace(tmp, target)
+
+
+def tool_paths() -> dict[str, Path]:
+    base = paths.tools_dir()
+    return {name: base / name for name in TOOLS}
+
+
+def have_tools() -> bool:
+    return all(p.is_file() and p.stat().st_size > 0 for p in tool_paths().values())
+
+
+def _extract_ffmpeg(zip_path: Path, destination: Path) -> None:
+    with zipfile.ZipFile(zip_path) as zf:
+        names = zf.namelist()
+        wanted = {
+            "ffmpeg.exe": next((n for n in names if n.lower().endswith("/ffmpeg.exe")), None),
+            "ffprobe.exe": next((n for n in names if n.lower().endswith("/ffprobe.exe")), None),
+        }
+        missing = [name for name, member in wanted.items() if not member]
+        if missing:
+            raise ToolError("O pacote do ffmpeg não trouxe: " + ", ".join(missing))
+        destination.mkdir(parents=True, exist_ok=True)
+        for name, member in wanted.items():
+            assert member is not None
+            with zf.open(member) as src, (destination / name).open("wb") as dst:
+                shutil.copyfileobj(src, dst, length=1024 * 1024)
+
+
+def ensure_tools(
+    force: bool = False,
+    progress: Progress | None = None,
+    offline_ok: bool = True,
+) -> dict[str, Path]:
+    """Garante yt-dlp/ffmpeg/ffprobe e devolve os caminhos.
+
+    force=True baixa de novo. offline_ok=True mantém uma cópia existente quando
+    a API do GitHub não responde.
+    """
+    if os.environ.get("ZAPT_NO_DOWNLOAD") == "1":
+        if not have_tools():
+            raise ToolError("ZAPT_NO_DOWNLOAD=1 e as ferramentas não estão no cache.")
+        return tool_paths()
+
+    base = paths.tools_dir()
+    base.mkdir(parents=True, exist_ok=True)
+    stamp = _read_stamp()
+    fresh = bool(stamp.get("checked_at")) and (
+        time.time() - float(stamp.get("checked_at", 0)) < STAMP_MAX_AGE
+    )
+    if have_tools() and fresh and not force:
+        return tool_paths()
+
+    try:
+        yt = find_asset(YTDLP_API, YTDLP_ASSET)
+        ff = find_asset(FFMPEG_API, FFMPEG_ASSET)
+    except Exception as exc:
+        if have_tools() and offline_ok:
+            return tool_paths()
+        raise ToolError(f"Não foi possível consultar os releases: {exc}") from exc
+
+    need = (
+        force
+        or not have_tools()
+        or stamp.get("yt-dlp") != yt.tag
+        or stamp.get("ffmpeg") != ff.tag
+    )
+    if not need:
+        _write_stamp({"yt-dlp": yt.tag, "ffmpeg": ff.tag, "checked_at": time.time()})
+        return tool_paths()
+
+    with tempfile.TemporaryDirectory(prefix="zapt-tools-") as tmp:
+        tmpdir = Path(tmp)
+        yt_file = download_file(yt.url, tmpdir / YTDLP_ASSET, yt.sha256, progress)
+        ff_zip = download_file(ff.url, tmpdir / FFMPEG_ASSET, ff.sha256, progress)
+        _extract_ffmpeg(ff_zip, tmpdir / "ffmpeg")
+        base.mkdir(parents=True, exist_ok=True)
+        os.replace(yt_file, base / YTDLP_ASSET)
+        for name in ("ffmpeg.exe", "ffprobe.exe"):
+            os.replace(tmpdir / "ffmpeg" / name, base / name)
+
+    _write_stamp({"yt-dlp": yt.tag, "ffmpeg": ff.tag, "checked_at": time.time()})
+    return tool_paths()
+
+
+def run_tool(
+    name: str,
+    args: list[str],
+    *,
+    timeout: int | None = None,
+    check: bool = False,
+) -> subprocess.CompletedProcess[str]:
+    paths_ = tool_paths()
+    if name not in paths_:
+        raise ToolError(f"Ferramenta desconhecida: {name}")
+    exe = paths_[name]
+    if not exe.is_file():
+        raise ToolError(f"{name} não foi baixado ainda.")
+    flags = 0
+    if os.name == "nt":
+        flags = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+    try:
+        result = subprocess.run(
+            [str(exe), *args],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            timeout=timeout,
+            creationflags=flags,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise ToolError(f"{name} passou do tempo limite.") from exc
+    if check and result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip()
+        raise ToolError(detail[-800:] or f"{name} terminou com código {result.returncode}.")
+    return result
+
+
+def tool_version(name: str) -> str:
+    try:
+        result = run_tool(name, ["--version"], timeout=20)
+        line = (result.stdout or result.stderr or "").strip().splitlines()
+        return line[0].strip() if line else "desconhecida"
+    except Exception:
+        return "não instalado"
