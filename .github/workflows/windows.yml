@@ -23,20 +23,20 @@ jobs:
         with:
           python-version: "3.12"
 
-      - name: Definir versÃ£o
+      - name: Definir versão
         shell: pwsh
         run: |
           $v = (Get-Content windows/VERSION -Raw).Trim()
           "VERSION=$v" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8NoBOM
 
-      - name: Conferir versÃ£o
+      - name: Conferir versão
         working-directory: windows
         shell: pwsh
         run: |
           $file = (Get-Content VERSION -Raw).Trim()
           python -c "from zapt.version import VERSION; import pathlib, sys; f=pathlib.Path('VERSION').read_text(encoding='utf-8').strip(); print('VERSION', f, 'modulo', VERSION); sys.exit(0 if f == VERSION else 1)"
 
-      - name: Testes do nÃºcleo
+      - name: Testes do núcleo
         working-directory: windows
         shell: pwsh
         run: |
@@ -112,18 +112,18 @@ jobs:
           draft: true
           prerelease: true
           body: |
-            VersÃ£o para Windows do Zapt (ainda em teste; nÃ£o publique sem validar).
+            Versão para Windows do Zapt (ainda em teste; não publique sem validar).
 
             **Arquivos**
-            - `Zapt-*-windows-x86_64.exe`: versÃ£o sem console. Guarda os dados em
+            - `Zapt-*-windows-x86_64.exe`: versão sem console. Guarda os dados em
               `%LOCALAPPDATA%\Zapt`; crie um `portable.txt` ao lado do `.exe` para usar a pasta `ZaptData`.
-            - `zapt-cli-*-windows-x86_64.exe`: mesma versÃ£o para linha de comando.
-            - `Zapt-*-setup.exe`: instalador por usuÃ¡rio (sem pedir senha de administrador).
+            - `zapt-cli-*-windows-x86_64.exe`: mesma versão para linha de comando.
+            - `Zapt-*-setup.exe`: instalador por usuário (sem pedir senha de administrador).
             - `SHA256SUMS.txt`: confira com `Get-FileHash` no PowerShell.
 
-            Na primeira execuÃ§Ã£o o app baixa yt-dlp e ffmpeg do GitHub e confere o SHA-256.
-            O Windows pode avisar que o programa nÃ£o tem assinatura digital; isso Ã© esperado
-            nesta fase e nÃ£o serÃ¡ publicado como versÃ£o estÃ¡vel antes do teste em Windows real.
+            Na primeira execução o app baixa yt-dlp e ffmpeg do GitHub e confere o SHA-256.
+            O Windows pode avisar que o programa não tem assinatura digital; isso é esperado
+            nesta fase e não será publicado como versão estável antes do teste em Windows real.
           files: |
             windows/dist/Zapt-*-windows-x86_64.exe
             windows/dist/zapt-cli-*-windows-x86_64.exe
