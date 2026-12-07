@@ -29,8 +29,15 @@ packaging/deb.sh         monta o .deb a partir do AppImage (não mexe no script 
 packaging/licenses/      textos de licença de terceiros (GPL do ffmpeg)
 THIRD_PARTY_NOTICES.md   licenças e fontes das ferramentas embutidas nos pacotes
 tests/                   testes de integração (ver seção 5)
+windows/                 app separado para Windows (Python + Tkinter; ver windows/README.md)
+  zapt/                  núcleo (prefs, tools, ytdlp, convert, fila, cli, gui)
+  tests/                 testes do núcleo (unittest)
+  zapt_cli.py zapt_gui.py  entradas usadas pelo PyInstaller
+  installer.iss zapt.ico  instalador Inno Setup e ícone
+  VERSION CHANGELOG.md README.md
 .github/workflows/tests.yml     a Action que roda os testes no GitHub
 .github/workflows/release.yml   a Action que monta AppImage + .deb e anexa ao Release
+.github/workflows/windows.yml   monta .exe portátil, .exe de CLI e instalador no windows-latest
 VERSION CHANGELOG.md README.md LICENSE zapt.svg AGENTS.md AUDITORIA.md
 ```
 **Fluxo de trabalho:** edite `src/…` → `bash build.sh` (rode com `bash`; em alguns ambientes a pasta não aceita
@@ -44,8 +51,10 @@ ainda abertos; o item 1 foi corrigido em 2026.12.05). Na lista de conversão de 
 
 ## 3. Regras de trabalho
 - Sempre rode `bash -n` no AppRun e no script gerado; use `shellcheck` se disponível.
-- A cada mudança de comportamento: aumentar `ZAPT_VERSION` (no AppRun), `VERSION` e uma entrada
-  no topo de `CHANGELOG.md` (formato `ano.mês.dia[.n]`, texto em português).
+- A cada mudança de comportamento do app Linux: aumentar `ZAPT_VERSION` (no AppRun), `VERSION` e uma entrada
+  no topo de `CHANGELOG.md` (formato `ano.mês.dia[.n]`, texto em português). O app Windows tem versão própria
+  em `windows/VERSION` (e `windows/zapt/version.py`) e changelog em `windows/CHANGELOG.md`; mudança só nele
+  não mexe no `VERSION` da raiz.
 - Textos da interface e mensagens ficam em português.
 - zenity sempre com `--no-markup`. Nunca interpolar título/URL/nome de arquivo em comando de shell,
   expressão jq ou markup sem tratar.
@@ -127,6 +136,10 @@ script publicado; `bash tests/run.sh`; e um teste rápido do `.deb` com um AppIm
 Confere que a tag bate com `VERSION`, roda os testes, monta o AppImage com `criar-zapt-appimage.sh`, monta o
 `.deb` com `packaging/deb.sh`, gera `SHA256SUMS` e anexa tudo ao Release com `gh` (cria rascunho se não existir).
 O AppImage publicado **não** foi testado em Ubuntu real pela Action; ela só monta e empacota.
+**Windows (`windows/`)**: rode `cd windows && python3 -m unittest discover -s tests -v` (não precisa de tkinter
+nem de rede). A Action `.github/workflows/windows.yml` roda esses testes no `windows-latest`, monta `Zapt.exe`,
+`zapt-cli.exe` e o instalador Inno Setup. O `.exe` **não** é montado no Linux; o teste em Windows real ainda
+está pendente.
 
 ## 6. Plano combinado (ordem)
 1. Testes de integração no repositório (`tests/` + Action). **Concluído** (2026.12.05; Action verde).
@@ -136,7 +149,9 @@ O AppImage publicado **não** foi testado em Ubuntu real pela Action; ela só mo
 4. Auditoria de idempotência (retry, retomar fila, converter de novo sem duplicar/sobrescrever).
 5. Modularizar o AppRun (só depois dos testes).
 **Concluído em 2026.12.06:** publicar o AppImage pronto (e um `.deb`) nos Releases do GitHub por Action.
-**Ainda não iniciado (só se o usuário pedir):** porte para Windows. O plano combinado é um app Python/Tkinter
-separado em `windows/`, com paridade completa, instalador `.exe` e ferramentas baixadas na 1ª execução; só
-publicar quando a paridade estiver testada num Windows real.
+**Iniciado em 2026.12.07 (a pedido do usuário):** porte para Windows em `windows/` (Python + Tkinter, separado).
+Decidido: versão portátil + instalador, ferramentas baixadas na 1ª execução e testador externo arranjado pelo
+usuário. A tag de release é `windows-*` e o release fica em rascunho/pré-release (nunca “latest”, senão quebra o
+Gear Lever do Linux, que procura o release latest). Só publicar como estável depois de paridade testada em
+Windows real. Mac vem depois. O Linux continua com a versão própria dele.
 Primeiro faça uma **auditoria só de leitura** dos itens 2–4 e liste achados antes de alterar.
