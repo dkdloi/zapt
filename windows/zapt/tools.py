@@ -35,6 +35,34 @@ STAMP_MAX_AGE = 24 * 60 * 60  # 1 dia
 
 Progress = Callable[[int, int | None], None]
 
+WINE_YTDLP_HINT = (
+    "O yt-dlp não iniciou no Wine: falha de validação do PyInstaller, "
+    "que não acontece no Windows de verdade. Para testar no Wine, use o "
+    "yt-dlp 2026.10.26 e abra o Zapt com ZAPT_NO_DOWNLOAD=1 "
+    '(seção "Testando no Wine" no windows/README.md).'
+)
+
+
+def is_wine() -> bool:
+    """True quando o processo está rodando sob o Wine, não no Windows real."""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+
+        fn = ctypes.WinDLL("ntdll").wine_get_version
+        fn.restype = ctypes.c_char_p
+        return bool(fn())
+    except (AttributeError, OSError, ImportError):
+        return False
+
+
+def _explain_failure(name: str, detail: str) -> str:
+    """Mensagem final de erro de uma ferramenta (com dica no Wine)."""
+    if is_wine() and "Security validation failure" in detail:
+        return f"{name}: {WINE_YTDLP_HINT}\n\nErro original: {detail[:500]}"
+    return detail[-800:]
+
 
 class ToolError(RuntimeError):
     """Falha ao baixar ou executar uma ferramenta externa."""
@@ -273,7 +301,10 @@ def run_tool(
         raise ToolError(f"{name} passou do tempo limite.") from exc
     if check and result.returncode != 0:
         detail = (result.stderr or result.stdout or "").strip()
-        raise ToolError(detail[-800:] or f"{name} terminou com código {result.returncode}.")
+        raise ToolError(
+            _explain_failure(name, detail)
+            or f"{name} terminou com código {result.returncode}."
+        )
     return result
 
 
