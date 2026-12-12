@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import os
 import subprocess
 import tempfile
@@ -75,6 +76,66 @@ class ToolsTest(unittest.TestCase):
             tools.download_file(source.as_uri(), target, "0" * 64)
         self.assertFalse(target.exists())
         self.assertFalse(Path(str(target) + ".part").exists())
+
+    def test_ssl_context_usa_certifi(self) -> None:
+        fake_certifi = mock.MagicMock()
+        fake_certifi.where.return_value = "C:/zapt/cacert.pem"
+        fake_ctx = mock.MagicMock()
+        with mock.patch.object(tools, "certifi", fake_certifi), mock.patch.object(
+            tools.ssl, "create_default_context", return_value=fake_ctx
+        ):
+            ctx = tools._ssl_context()
+        self.assertIs(ctx, fake_ctx)
+        fake_ctx.load_verify_locations.assert_called_once_with(cafile="C:/zapt/cacert.pem")
+
+    def test_ssl_context_sem_certifi(self) -> None:
+        with mock.patch.object(tools, "certifi", None):
+            self.assertIsNone(tools._ssl_context())
+
+    def test_request_json_passa_contexto_ssl(self) -> None:
+        class Resposta:
+            def __enter__(self) -> io.BytesIO:
+                return io.BytesIO(b'{"tag_name": "x"}')
+
+            def __exit__(self, *exc: object) -> bool:
+                return False
+
+        sentinel = object()
+        with mock.patch.object(tools, "_ssl_context", return_value=sentinel), mock.patch.object(
+            tools.urllib.request, "urlopen", return_value=Resposta()
+        ) as urlopen:
+            data = tools._request_json("https://exemplo/releases/latest")
+        self.assertEqual(data, {"tag_name": "x"})
+        self.assertIs(urlopen.call_args.kwargs["context"], sentinel)
+
+    def test_download_file_passa_contexto_ssl(self) -> None:
+        class Resposta:
+            headers = {"Content-Length": "3"}
+
+            def __init__(self) -> None:
+                self._buf = io.BytesIO(b"abc")
+
+            def read(self, size: int = -1) -> bytes:
+                return self._buf.read(size)
+
+            def __enter__(self) -> "Resposta":
+                return self
+
+            def __exit__(self, *exc: object) -> bool:
+                return False
+
+        target = Path(self.tmp.name) / "destino.bin"
+        sentinel = object()
+        with mock.patch.object(tools, "_ssl_context", return_value=sentinel), mock.patch.object(
+            tools.urllib.request, "urlopen", return_value=Resposta()
+        ) as urlopen:
+            tools.download_file(
+                "https://exemplo/yt-dlp.exe",
+                target,
+                hashlib.sha256(b"abc").hexdigest(),
+            )
+        self.assertEqual(target.read_bytes(), b"abc")
+        self.assertIs(urlopen.call_args.kwargs["context"], sentinel)
 
     def test_ensure_tools_offline(self) -> None:
         base = paths.tools_dir()
