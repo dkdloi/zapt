@@ -78,10 +78,13 @@ com esses arquivos.
 ## Testando no Wine
 
 Dá para abrir o Zapt no Linux com Wine para conferir a interface, a fila e a
-conversão. O que **não** funciona é o `yt-dlp.exe` oficial baixado pelo app:
-versões compiladas com PyInstaller 6.22.1 ou mais novo abortam no Wine com
-`Security validation failure: unexpected name of application's home directory!`
-(veja [yt-dlp#18149](https://github.com/yt-dlp/yt-dlp/issues/18149)). O mesmo
+conversão. O que **não** funciona é o `yt-dlp.exe` oficial baixado pelo app: a
+partir da versão 2026.11.23, o bootloader do PyInstaller (compilado com o
+runtime MinGW) aborta no Wine com
+`Security validation failure: unexpected name of application's home directory!`.
+A 2026.10.26 funciona. É uma falha do Wine, não do Zapt (veja
+[pyinstaller#9590](https://github.com/pyinstaller/pyinstaller/issues/9590) e
+[yt-dlp#18149](https://github.com/yt-dlp/yt-dlp/issues/18149)); o mesmo
 `yt-dlp.exe` funciona no Windows de verdade; por isso este teste **não**
 substitui o teste em Windows real.
 
