@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -97,6 +98,43 @@ class ToolsTest(unittest.TestCase):
             tools.sha256_file(path),
             hashlib.sha256(b"abc").hexdigest(),
         )
+
+    def test_is_wine_false_fora_do_windows(self) -> None:
+        if os.name == "nt":
+            self.skipTest("roda no Windows de verdade")
+        self.assertFalse(tools.is_wine())
+
+    def test_explain_failure_wine(self) -> None:
+        detail = (
+            "[PYI-608:ERROR] Security validation failure: "
+            "unexpected name of application's home directory!"
+        )
+        with mock.patch.object(tools, "is_wine", return_value=True):
+            message = tools._explain_failure("yt-dlp.exe", detail)
+        self.assertIn("Wine", message)
+        self.assertIn("2026.10.26", message)
+        self.assertIn("ZAPT_NO_DOWNLOAD=1", message)
+        self.assertIn(detail, message)
+
+    def test_explain_failure_sem_wine(self) -> None:
+        detail = "ERROR: algo deu errado"
+        with mock.patch.object(tools, "is_wine", return_value=True):
+            self.assertEqual(tools._explain_failure("ffmpeg.exe", detail), detail)
+
+    def test_run_tool_explains_wine_failure(self) -> None:
+        base = paths.tools_dir()
+        base.mkdir(parents=True, exist_ok=True)
+        exe = base / "yt-dlp.exe"
+        exe.write_bytes(b"x")
+        detail = "[PYI-1:ERROR] Security validation failure: nome inesperado"
+        fake = subprocess.CompletedProcess([str(exe)], 1, "", detail)
+        with mock.patch.object(tools, "is_wine", return_value=True), mock.patch.object(
+            tools.subprocess, "run", return_value=fake
+        ):
+            with self.assertRaises(tools.ToolError) as ctx:
+                tools.run_tool("yt-dlp.exe", ["--version"], check=True)
+        self.assertIn("Security validation failure", str(ctx.exception))
+        self.assertIn("ZAPT_NO_DOWNLOAD=1", str(ctx.exception))
 
 
 if __name__ == "__main__":
