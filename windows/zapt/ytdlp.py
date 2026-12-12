@@ -191,8 +191,17 @@ def download(
                 log(f"Tentativa {attempt} bloqueada pelo site (429); tentando de novo...")
             time.sleep(opts.retry_pause)
             continue
-        raise ToolError(_clean_error(last_text) or f"yt-dlp terminou com código {rc}.")
-    raise ToolError(_clean_error(last_text) or "Falha no download.")
+        raise ToolError(
+            tools.explain_failure(
+                "yt-dlp.exe",
+                _clean_error(last_text) or f"yt-dlp terminou com código {rc}.",
+            )
+        )
+    raise ToolError(
+        tools.explain_failure(
+            "yt-dlp.exe", _clean_error(last_text) or "Falha no download."
+        )
+    )
 
 
 def _clean_error(text: str) -> str:

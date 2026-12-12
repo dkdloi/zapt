@@ -57,7 +57,7 @@ def is_wine() -> bool:
         return False
 
 
-def _explain_failure(name: str, detail: str) -> str:
+def explain_failure(name: str, detail: str) -> str:
     """Mensagem final de erro de uma ferramenta (com dica no Wine)."""
     if is_wine() and "Security validation failure" in detail:
         return f"{name}: {WINE_YTDLP_HINT}\n\nErro original: {detail[:500]}"
@@ -302,7 +302,7 @@ def run_tool(
     if check and result.returncode != 0:
         detail = (result.stderr or result.stdout or "").strip()
         raise ToolError(
-            _explain_failure(name, detail)
+            explain_failure(name, detail)
             or f"{name} terminou com código {result.returncode}."
         )
     return result
