@@ -110,7 +110,7 @@ class ToolsTest(unittest.TestCase):
             "unexpected name of application's home directory!"
         )
         with mock.patch.object(tools, "is_wine", return_value=True):
-            message = tools._explain_failure("yt-dlp.exe", detail)
+            message = tools.explain_failure("yt-dlp.exe", detail)
         self.assertIn("Wine", message)
         self.assertIn("2026.10.26", message)
         self.assertIn("ZAPT_NO_DOWNLOAD=1", message)
@@ -119,7 +119,7 @@ class ToolsTest(unittest.TestCase):
     def test_explain_failure_sem_wine(self) -> None:
         detail = "ERROR: algo deu errado"
         with mock.patch.object(tools, "is_wine", return_value=True):
-            self.assertEqual(tools._explain_failure("ffmpeg.exe", detail), detail)
+            self.assertEqual(tools.explain_failure("ffmpeg.exe", detail), detail)
 
     def test_run_tool_explains_wine_failure(self) -> None:
         base = paths.tools_dir()

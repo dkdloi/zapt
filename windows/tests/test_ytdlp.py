@@ -3,6 +3,7 @@ from __future__ import annotations
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from zapt import ytdlp
 
@@ -105,6 +106,27 @@ class ProgressTest(unittest.TestCase):
         info = {"_type": "playlist", "entries": [{"id": "a"}, None, {"id": "b"}]}
         self.assertEqual(len(ytdlp.entries(info)), 2)
         self.assertEqual(ytdlp.entries({"id": "x"}), [{"id": "x"}])
+
+
+class DownloadErrorTest(unittest.TestCase):
+    def test_download_explains_wine_failure(self) -> None:
+        detail = (
+            "[PYI-1000:ERROR] Security validation failure: "
+            "unexpected name of application's home directory!"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            opts = ytdlp.DownloadOptions(
+                kind="musica", output_dir=Path(tmp), retries=1
+            )
+            with mock.patch.object(
+                ytdlp, "_stream", return_value=(1, [detail])
+            ), mock.patch.object(ytdlp.tools, "is_wine", return_value=True):
+                with self.assertRaises(ytdlp.ToolError) as ctx:
+                    ytdlp.download("https://exemplo/video", opts)
+        message = str(ctx.exception)
+        self.assertIn("Wine", message)
+        self.assertIn("ZAPT_NO_DOWNLOAD=1", message)
+        self.assertIn(detail, message)
 
 
 if __name__ == "__main__":
