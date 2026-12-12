@@ -39,6 +39,11 @@ python zapt_cli.py --version   # linha de comando
 ```
 
 Requer Python 3.10+ com Tkinter (o instalador oficial do python.org já inclui).
+Instale o pacote de certificados usado nas consultas ao GitHub:
+
+```powershell
+python -m pip install certifi
+```
 
 ## Pastas de dados
 

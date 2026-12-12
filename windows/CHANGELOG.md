@@ -1,5 +1,12 @@
 # Windows
 
+## 2026.12.12
+- Corrigido o erro de certificado ao consultar os releases do GitHub em Windows
+  sem as raízes novas (`unable to get local issuer certificate`). O app agora
+  leva o pacote de certificados públicos do `certifi` junto com o `.exe` e soma
+  essas raízes às do Windows. Sem isso, a primeira execução não baixava o
+  yt-dlp nem o ffmpeg em uma VM/instalação com o repositório de raízes antigo.
+
 ## 2026.12.11
 - No Wine, quando o `yt-dlp.exe` oficial falha na validação de segurança do
   PyInstaller, o app agora explica o motivo em vez de mostrar o erro cru.
