@@ -11,6 +11,7 @@ import hashlib
 import json
 import os
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,11 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
+
+try:
+    import certifi
+except ImportError:  # pragma: no cover - o .exe sempre leva o certifi
+    certifi = None  # type: ignore[assignment]
 
 from . import paths
 from .version import VERSION
@@ -76,6 +82,21 @@ class Asset:
     tag: str
 
 
+def _ssl_context() -> ssl.SSLContext | None:
+    """Contexto TLS com as raízes públicas do certifi.
+
+    O Windows de uma instalação/VM sem atualização de raízes pode não conhecer
+    a AC que assina o GitHub hoje (Sectigo E46) e o erro é "unable to get local
+    issuer certificate". O certifi vai junto com o .exe; as raízes que já
+    estiverem no Windows continuam valendo, então as duas listas somam.
+    """
+    if certifi is None:
+        return None
+    ctx = ssl.create_default_context()
+    ctx.load_verify_locations(cafile=certifi.where())
+    return ctx
+
+
 def _request_json(url: str, timeout: int = 30) -> dict:
     req = urllib.request.Request(
         url,
@@ -84,7 +105,7 @@ def _request_json(url: str, timeout: int = 30) -> dict:
             "Accept": "application/vnd.github+json",
         },
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
         return json.load(resp)
 
 
@@ -138,7 +159,9 @@ def download_file(
     part = target.with_name(target.name + ".part")
     req = urllib.request.Request(url, headers={"User-Agent": f"Zapt/{VERSION}"})
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp, part.open("wb") as fh:
+        with urllib.request.urlopen(
+            req, timeout=timeout, context=_ssl_context()
+        ) as resp, part.open("wb") as fh:
             total_header = resp.headers.get("Content-Length")
             total = int(total_header) if total_header and total_header.isdigit() else None
             done = 0
