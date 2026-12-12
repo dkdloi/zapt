@@ -139,7 +139,9 @@ O AppImage publicado **não** foi testado em Ubuntu real pela Action; ela só mo
 **Windows (`windows/`)**: rode `cd windows && python3 -m unittest discover -s tests -v` (não precisa de tkinter
 nem de rede). A Action `.github/workflows/windows.yml` roda esses testes no `windows-latest`, monta `Zapt.exe`,
 `zapt-cli.exe` e o instalador Inno Setup. O `.exe` **não** é montado no Linux; o teste em Windows real ainda
-está pendente.
+está pendente. Dá para adiantar no Linux com Wine (seção "Testando no Wine" do `windows/README.md`): interface,
+fila e conversão funcionam, mas o `yt-dlp.exe` oficial a partir de 2026.11.23 aborta no Wine por falha do
+bootloader do PyInstaller; use o 2026.10.26 com `ZAPT_NO_DOWNLOAD=1`. Isso não substitui o teste em Windows real.
 
 ## 6. Plano combinado (ordem)
 1. Testes de integração no repositório (`tests/` + Action). **Concluído** (2026.12.05; Action verde).
