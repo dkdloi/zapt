@@ -6,6 +6,7 @@ import os
 import subprocess
 import tempfile
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -58,6 +59,74 @@ class ToolsTest(unittest.TestCase):
         with mock.patch.object(tools, "_request_json", return_value={"tag_name": "x", "assets": []}):
             with self.assertRaises(tools.ToolError):
                 tools.find_asset(tools.YTDLP_API, "yt-dlp.exe")
+
+    def test_parse_sums_le_formato_sha256sum(self) -> None:
+        text = (
+            "a" * 64 + "  yt-dlp.exe\n"
+            + "b" * 64 + " *ffmpeg-master-latest-win64-gpl.zip\n"
+            + "linha sem hash\n"
+            + "c" * 63 + "  curto.exe\n"
+        )
+        sums = tools._parse_sums(text)
+        self.assertEqual(sums["yt-dlp.exe"], "a" * 64)
+        self.assertEqual(sums["ffmpeg-master-latest-win64-gpl.zip"], "b" * 64)
+        self.assertNotIn("curto.exe", sums)
+
+    def test_find_asset_na_pagina_monta_url_do_release(self) -> None:
+        with mock.patch.object(tools, "_release_tag", return_value="2026.12.06"), mock.patch.object(
+            tools, "_request_text", return_value="d" * 64 + "  yt-dlp.exe\n"
+        ):
+            asset = tools.find_asset_na_pagina(tools.YTDLP_PAGE, tools.YTDLP_SUMS, "yt-dlp.exe")
+        self.assertEqual(asset.tag, "2026.12.06")
+        self.assertEqual(asset.sha256, "d" * 64)
+        self.assertEqual(
+            asset.url,
+            "https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.06/yt-dlp.exe",
+        )
+
+    def test_find_asset_na_pagina_exige_checksum(self) -> None:
+        with mock.patch.object(tools, "_release_tag", return_value="x"), mock.patch.object(
+            tools, "_request_text", return_value=""
+        ):
+            with self.assertRaises(tools.ToolError):
+                tools.find_asset_na_pagina(tools.YTDLP_PAGE, tools.YTDLP_SUMS, "yt-dlp.exe")
+
+    def test_resolve_asset_usa_pagina_quando_api_falha(self) -> None:
+        erro = urllib.error.HTTPError("https://api", 403, "rate limit", None, None)
+        esperado = tools.Asset("yt-dlp.exe", "https://exemplo/yt-dlp.exe", "e" * 64, "x")
+        with mock.patch.object(tools, "find_asset", side_effect=erro), mock.patch.object(
+            tools, "find_asset_na_pagina", return_value=esperado
+        ):
+            asset = tools.resolve_asset(
+                tools.YTDLP_API, tools.YTDLP_PAGE, tools.YTDLP_SUMS, "yt-dlp.exe"
+            )
+        self.assertIs(asset, esperado)
+
+    def test_resolve_asset_mostra_os_dois_erros(self) -> None:
+        erro = urllib.error.HTTPError("https://api", 403, "rate limit", None, None)
+        with mock.patch.object(tools, "find_asset", side_effect=erro), mock.patch.object(
+            tools, "find_asset_na_pagina", side_effect=tools.ToolError("pagina fora")
+        ):
+            with self.assertRaises(tools.ToolError) as ctx:
+                tools.resolve_asset(
+                    tools.YTDLP_API, tools.YTDLP_PAGE, tools.YTDLP_SUMS, "yt-dlp.exe"
+                )
+        self.assertIn("rate limit", str(ctx.exception))
+        self.assertIn("pagina fora", str(ctx.exception))
+
+    def test_release_tag_le_redirecionamento(self) -> None:
+        class Resposta:
+            def __enter__(self) -> "Resposta":
+                return self
+
+            def __exit__(self, *exc: object) -> bool:
+                return False
+
+            def geturl(self) -> str:
+                return "https://github.com/yt-dlp/yt-dlp/releases/tag/2026.12.06"
+
+        with mock.patch.object(tools.urllib.request, "urlopen", return_value=Resposta()):
+            self.assertEqual(tools._release_tag(tools.YTDLP_PAGE), "2026.12.06")
 
     def test_download_file_checks_hash(self) -> None:
         source = Path(self.tmp.name) / "origem.bin"
