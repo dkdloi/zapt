@@ -75,6 +75,35 @@ com esses arquivos.
 > *latest*; se um release só de Windows virar “latest”, a atualização do AppImage
 > quebra.
 
+## Testando no Wine
+
+Dá para abrir o Zapt no Linux com Wine para conferir a interface, a fila e a
+conversão. O que **não** funciona é o `yt-dlp.exe` oficial baixado pelo app:
+versões compiladas com PyInstaller 6.22.1 ou mais novo abortam no Wine com
+`Security validation failure: unexpected name of application's home directory!`
+(veja [yt-dlp#18149](https://github.com/yt-dlp/yt-dlp/issues/18149)). O mesmo
+`yt-dlp.exe` funciona no Windows de verdade; por isso este teste **não**
+substitui o teste em Windows real.
+
+Enquanto o yt-dlp não publicar um build corrigido, use a versão 2026.10.26
+(que funciona no Wine) e impeça o app de baixar a atual:
+
+```bash
+curl -L -o /tmp/yt-dlp-2026.10.26.exe \
+  https://github.com/yt-dlp/yt-dlp/releases/download/2026.10.26/yt-dlp.exe
+cp /tmp/yt-dlp-2026.10.26.exe \
+  ~/.wine/drive_c/users/$USER/AppData/Local/Zapt/tools/yt-dlp.exe
+ZAPT_NO_DOWNLOAD=1 wine \
+  ~/.wine/drive_c/users/$USER/AppData/Local/Programs/Zapt/Zapt.exe
+```
+
+- `ZAPT_NO_DOWNLOAD=1` usa as ferramentas já baixadas, sem consultar o GitHub.
+  O botão "Atualizar ferramentas" volta a baixar a versão quebrada.
+- A 2026.10.26 é de outubro: downloads do YouTube podem falhar por defasagem.
+  Para testar o resto do aplicativo, serve.
+- Desde a versão 2026.12.11, quando isso acontece o app mostra uma explicação
+  sobre o Wine em vez do erro cru do PyInstaller.
+
 ## Assinatura
 
 O `.exe` e o instalador saem sem assinatura digital nesta fase. O Windows vai

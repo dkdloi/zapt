@@ -1,5 +1,11 @@
 # Windows
 
+## 2026.12.11
+- No Wine, quando o `yt-dlp.exe` oficial falha na validação de segurança do
+  PyInstaller, o app agora explica o motivo em vez de mostrar o erro cru.
+- README ganhou a seção "Testando no Wine", com o yt-dlp 2026.10.26 e
+  `ZAPT_NO_DOWNLOAD=1` para testar interface, fila e conversão.
+
 ## 2026.12.07
 - Início do port para Windows em Python + Tkinter, separado do AppImage de Linux.
 - Núcleo: preferências, ferramentas com conferência de SHA-256, yt-dlp (música/vídeo,
