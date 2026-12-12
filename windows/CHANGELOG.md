@@ -1,5 +1,12 @@
 # Windows
 
+## 2026.12.12.1
+- Quando a API do GitHub recusa a consulta por limite de uso (`HTTP 403` ou
+  `429`, "rate limit exceeded"), o app agora descobre a versão e o SHA-256 do
+  arquivo pela página do release e continua a primeira execução normalmente.
+  A API anônima só aceita 60 consultas por hora por IP, e um IP compartilhado
+  (rede da empresa, VM atrás do NAT) pode chegar no limite sem o usuário saber.
+
 ## 2026.12.12
 - Corrigido o erro de certificado ao consultar os releases do GitHub em Windows
   sem as raízes novas (`unable to get local issuer certificate`). O app agora

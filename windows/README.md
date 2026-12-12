@@ -19,7 +19,8 @@ Windows real**; não publique como versão estável antes desse teste.
   falharam), legendas do autor (nunca automáticas), cookies do navegador.
 - Presets de conversão (Discord, WhatsApp, X/Twitter, Instagram, MP3 e M4A).
 - Conversão de pasta, normalização de volume, corte de silêncio e recorte.
-- Ferramentas conferidas por SHA-256 (o release do GitHub precisa publicar o digest).
+- Ferramentas conferidas por SHA-256 (pelo digest da API do GitHub ou pelo
+  arquivo de checksums do release, quando a API está no limite de consultas).
 - Preferências em JSON gravadas de forma atômica.
 
 ## O que falta para paridade com o Linux
