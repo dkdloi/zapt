@@ -33,6 +33,12 @@ from .version import VERSION
 
 YTDLP_API = "https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest"
 FFMPEG_API = "https://api.github.com/repos/yt-dlp/FFmpeg-Builds/releases/latest"
+# Plano B quando a API responde 403/429 (limite de consultas por IP): a página
+# de releases e os arquivos de checksum não entram nesse limite.
+YTDLP_PAGE = "https://github.com/yt-dlp/yt-dlp/releases/latest"
+FFMPEG_PAGE = "https://github.com/yt-dlp/FFmpeg-Builds/releases/latest"
+YTDLP_SUMS = "SHA2-256SUMS"
+FFMPEG_SUMS = "checksums.sha256"
 YTDLP_ASSET = "yt-dlp.exe"
 FFMPEG_ASSET = "ffmpeg-master-latest-win64-gpl.zip"
 TOOLS = ("yt-dlp.exe", "ffmpeg.exe", "ffprobe.exe")
@@ -130,6 +136,80 @@ def find_asset(api_url: str, asset_name: str, timeout: int = 30) -> Asset:
             tag=tag,
         )
     raise ToolError(f"Arquivo {asset_name} não encontrado no release {tag or api_url}.")
+
+
+def _request_text(url: str, timeout: int = 30) -> str:
+    req = urllib.request.Request(url, headers={"User-Agent": f"Zapt/{VERSION}"})
+    with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
+        return resp.read().decode("utf-8", "replace")
+
+
+def _release_tag(page_url: str, timeout: int = 30) -> str:
+    """Tag do release mais recente, seguindo o redirecionamento da página.
+
+    A API custa cota (60 consultas por hora por IP, compartilhada por toda a
+    rede); a página de releases não. Se o redirecionamento não levar para
+    /releases/tag/..., o formato mudou e é melhor falhar do que adivinhar.
+    """
+    req = urllib.request.Request(page_url, headers={"User-Agent": f"Zapt/{VERSION}"})
+    with urllib.request.urlopen(req, timeout=timeout, context=_ssl_context()) as resp:
+        final = resp.geturl()
+    marker = "/releases/tag/"
+    if marker not in final:
+        raise ToolError(f"Não consegui descobrir a versão do release em {page_url}.")
+    return final.split(marker, 1)[1].strip("/")
+
+
+def _parse_sums(text: str) -> dict[str, str]:
+    """Lê um arquivo de checksums no formato do `sha256sum`."""
+    sums: dict[str, str] = {}
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) < 2:
+            continue
+        digest, name = parts[0].lower(), parts[-1].lstrip("*")
+        if len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+            continue
+        sums[name] = digest
+    return sums
+
+
+def find_asset_na_pagina(
+    page_url: str,
+    sums_name: str,
+    asset_name: str,
+    timeout: int = 30,
+) -> Asset:
+    """Descobre o arquivo pela página do release, sem usar a API do GitHub."""
+    tag = _release_tag(page_url, timeout=timeout)
+    prefix = page_url.rsplit("/releases/", 1)[0]
+    base = f"{prefix}/releases/download/{tag}"
+    digest = _parse_sums(_request_text(f"{base}/{sums_name}", timeout=timeout)).get(asset_name)
+    if not digest:
+        raise ToolError(
+            f"O release {tag} não publicou SHA-256 para {asset_name}; "
+            "download recusado por segurança."
+        )
+    return Asset(name=asset_name, url=f"{base}/{asset_name}", sha256=digest, tag=tag)
+
+
+def resolve_asset(
+    api_url: str,
+    page_url: str,
+    sums_name: str,
+    asset_name: str,
+    timeout: int = 30,
+) -> Asset:
+    """Procura o arquivo na API e, se ela recusar, na página do release."""
+    try:
+        return find_asset(api_url, asset_name, timeout=timeout)
+    except Exception as api_error:
+        try:
+            return find_asset_na_pagina(page_url, sums_name, asset_name, timeout=timeout)
+        except Exception as page_error:
+            raise ToolError(
+                f"{api_error}\n(alternativa pela página de releases: {page_error})"
+            ) from page_error
 
 
 def sha256_file(path: Path, progress: Progress | None = None) -> str:
@@ -263,8 +343,8 @@ def ensure_tools(
         return tool_paths()
 
     try:
-        yt = find_asset(YTDLP_API, YTDLP_ASSET)
-        ff = find_asset(FFMPEG_API, FFMPEG_ASSET)
+        yt = resolve_asset(YTDLP_API, YTDLP_PAGE, YTDLP_SUMS, YTDLP_ASSET)
+        ff = resolve_asset(FFMPEG_API, FFMPEG_PAGE, FFMPEG_SUMS, FFMPEG_ASSET)
     except Exception as exc:
         if have_tools() and offline_ok:
             return tool_paths()
