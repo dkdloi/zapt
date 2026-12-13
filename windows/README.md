@@ -3,15 +3,17 @@
 Versão independente do AppImage de Linux: Python + Tkinter, com yt-dlp e ffmpeg
 baixados do GitHub na primeira execução.
 
-**Estado:** início do desenvolvimento (2026.12.07). Ainda **não foi testado em um
-Windows real**; não publique como versão estável antes desse teste.
+**Estado:** em teste. Já baixou ferramentas e vídeo em um Windows real (VM
+WinBoat, 2026.12.12); conversão, caminhos longos e permissões ainda não foram
+exercitados lá. Não publique como versão estável antes desse teste.
 
 ## O que já existe
 
 - Janela com abas **Baixar**, **Converter**, **Fila**, **Preferências** e **Sobre**.
 - Linha de comando (`zapt-cli.exe` ou `python zapt_cli.py`):
   `--musica`, `--video`, `--converter`, `--converter-pasta`, `--fila`,
-  `--retomar`, `--version`/`--versao`, `--sobre`, `--atualizar-ferramentas`.
+  `--retomar`, `--version`/`--versao`, `--sobre`, `--atualizar-ferramentas`,
+  `--verificar-atualizacoes`.
   Um caminho solto (arquivo ou pasta) também abre a conversão, o que ajuda em
   "Abrir com" e em atalhos.
 - Música em MP3 (320/192/128 ou melhor) e vídeo em MP4 (melhor/1080p/720p/480p/360p).
@@ -21,15 +23,19 @@ Windows real**; não publique como versão estável antes desse teste.
 - Conversão de pasta, normalização de volume, corte de silêncio e recorte.
 - Ferramentas conferidas por SHA-256 (pelo digest da API do GitHub ou pelo
   arquivo de checksums do release, quando a API está no limite de consultas).
+- Na primeira abertura, baixa yt-dlp e ffmpeg sozinho, com janela de progresso.
+- Aviso de versão nova do yt-dlp (com opção de atualizar na hora) e do próprio
+  Zapt (abre a página do release `windows-*` para baixar o instalador). A
+  consulta é feita no máximo a cada 12 horas e pode ser desligada nas
+  Preferências.
 - Preferências em JSON gravadas de forma atômica.
 
 ## O que falta para paridade com o Linux
 
 - Comparação de tamanho/histórico na interface (o histórico já é gravado).
-- Aviso de nova versão do próprio Zapt.
 - Atalho/"Abrir com" no Explorer (o instalador cria atalhos no menu e na área de trabalho).
 - Aceleração VAAPI (no Windows o equivalente seria D3D11/QSV; precisa de teste real).
-- Teste em Windows real de download, conversão, caminhos longos e permissões.
+- Teste em Windows real de conversão, caminhos longos e permissões.
 
 ## Rodar dos fontes
 

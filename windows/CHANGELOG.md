@@ -1,5 +1,18 @@
 # Windows
 
+## 2026.12.13
+- Na primeira abertura, o app agora baixa o yt-dlp e o ffmpeg sozinho, com uma
+  janela de progresso, em vez de só na hora do primeiro download/conversão.
+- Aviso de versão nova do yt-dlp, com opção de atualizar na hora (paridade com
+  o app Linux). A consulta usa a página do release e não gasta a cota da API.
+- Aviso de versão nova do próprio Zapt: lê o feed dos releases do GitHub
+  (inclui as pré-versões `windows-*`), no máximo a cada 12 horas, e abre a
+  página da versão nova para baixar o instalador. A aba Sobre ganhou o botão
+  "Verificar atualizações" e as Preferências ganharam o aviso correspondente.
+- A verificação manual (aba Sobre e `--verificar-atualizacoes`) agora avisa
+  quando não conseguiu consultar o GitHub, em vez de dizer que o app já está
+  na versão mais recente.
+
 ## 2026.12.12.1
 - Quando a API do GitHub recusa a consulta por limite de uso (`HTTP 403` ou
   `429`, "rate limit exceeded"), o app agora descobre a versão e o SHA-256 do
