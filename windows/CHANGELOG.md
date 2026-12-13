@@ -1,5 +1,14 @@
 # Windows
 
+## 2026.12.13.1
+- Interface refeita no estilo WinUI (Windows 11): menu lateral no lugar das
+  abas, cartões com borda, tipografia Segoe UI Variable, ícones do Segoe
+  Fluent Icons (quando existir) e botão principal na cor de destaque.
+- Tema claro, escuro ou "seguir o sistema" nas Preferências (vale ao reiniciar).
+  O app lê o tema e a cor de destaque do Windows; no Windows 11 a janela ganha
+  cantos arredondados e, no tema escuro, barra de título escura.
+- A janela de progresso do primeiro download também segue o tema.
+
 ## 2026.12.13
 - Na primeira abertura, o app agora baixa o yt-dlp e o ffmpeg sozinho, com uma
   janela de progresso, em vez de só na hora do primeiro download/conversão.

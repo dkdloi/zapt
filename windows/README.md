@@ -9,7 +9,10 @@ exercitados lá. Não publique como versão estável antes desse teste.
 
 ## O que já existe
 
-- Janela com abas **Baixar**, **Converter**, **Fila**, **Preferências** e **Sobre**.
+- Janela no estilo WinUI (Windows 11), com menu lateral **Baixar**,
+  **Converter**, **Fila**, **Preferências** e **Sobre**. Tema claro, escuro ou
+  "seguir o sistema" (aplicado ao reiniciar), lendo o tema e a cor de destaque
+  do Windows.
 - Linha de comando (`zapt-cli.exe` ou `python zapt_cli.py`):
   `--musica`, `--video`, `--converter`, `--converter-pasta`, `--fila`,
   `--retomar`, `--version`/`--versao`, `--sobre`, `--atualizar-ferramentas`,
@@ -36,6 +39,9 @@ exercitados lá. Não publique como versão estável antes desse teste.
 - Atalho/"Abrir com" no Explorer (o instalador cria atalhos no menu e na área de trabalho).
 - Aceleração VAAPI (no Windows o equivalente seria D3D11/QSV; precisa de teste real).
 - Teste em Windows real de conversão, caminhos longos e permissões.
+- Conferir a interface WinUI no Windows real: ela só foi montada com um
+  tkinter falso no Linux (sem janela de verdade), então cores, fontes e
+  espaçamentos ainda precisam ser vistos no Windows.
 
 ## Rodar dos fontes
 
