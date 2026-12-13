@@ -91,6 +91,23 @@ class ToolsTest(unittest.TestCase):
             with self.assertRaises(tools.ToolError):
                 tools.find_asset_na_pagina(tools.YTDLP_PAGE, tools.YTDLP_SUMS, "yt-dlp.exe")
 
+    def test_update_ytdlp_baixa_so_o_ytdlp(self) -> None:
+        asset = tools.Asset(
+            "yt-dlp.exe", "https://exemplo/yt-dlp.exe", "a" * 64, "2026.12.06"
+        )
+
+        def fake_download(url: str, target: Path, sha: str, progress=None) -> Path:
+            Path(target).write_bytes(b"versao nova")
+            return Path(target)
+
+        with mock.patch.object(tools, "resolve_asset", return_value=asset), mock.patch.object(
+            tools, "download_file", side_effect=fake_download
+        ) as download:
+            path = tools.update_ytdlp()
+        self.assertEqual(path.read_bytes(), b"versao nova")
+        self.assertEqual(tools._read_stamp()["yt-dlp"], "2026.12.06")
+        self.assertEqual(download.call_args.args[0], "https://exemplo/yt-dlp.exe")
+
     def test_resolve_asset_usa_pagina_quando_api_falha(self) -> None:
         erro = urllib.error.HTTPError("https://api", 403, "rate limit", None, None)
         esperado = tools.Asset("yt-dlp.exe", "https://exemplo/yt-dlp.exe", "e" * 64, "x")

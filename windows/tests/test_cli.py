@@ -7,7 +7,7 @@ from contextlib import redirect_stdout
 from pathlib import Path
 from unittest import mock
 
-from zapt import cli, convert, history, prefs, tools, ytdlp
+from zapt import cli, convert, history, prefs, tools, updates, ytdlp
 from zapt.version import VERSION
 
 
@@ -30,6 +30,47 @@ class VersionTest(unittest.TestCase):
         self.assertEqual(cli._audio_quality("320"), "320K")
         self.assertEqual(cli._audio_quality("192"), "192K")
         self.assertEqual(cli._audio_quality("melhor"), "0")
+
+    def test_check_updates_mostra_as_duas_versoes(self) -> None:
+        out = io.StringIO()
+        with mock.patch.object(tools, "tool_version", return_value="2026.12.06"), \
+             mock.patch.object(updates, "latest_ytdlp", return_value="2026.12.07") as yt, \
+             mock.patch.object(updates, "app_check", return_value=(True, "2026.12.13.1")), \
+             redirect_stdout(out):
+            self.assertEqual(cli.check_updates(), 0)
+        texto = out.getvalue()
+        self.assertEqual(yt.call_args.args, ("stable",))
+        self.assertIn("nova 2026.12.07", texto)
+        self.assertIn("nova 2026.12.13.1", texto)
+        self.assertIn("Zapt-2026.12.13.1-setup.exe", texto)
+
+    def test_check_updates_quando_esta_em_dia(self) -> None:
+        out = io.StringIO()
+        with mock.patch.object(tools, "tool_version", return_value="2026.12.06"), \
+             mock.patch.object(updates, "latest_ytdlp", return_value="2026.12.06"), \
+             mock.patch.object(updates, "app_check", return_value=(True, VERSION)), \
+             redirect_stdout(out):
+            self.assertEqual(cli.main(["--verificar-atualizacoes"]), 0)
+        self.assertIn("sem versão nova", out.getvalue())
+
+    def test_check_updates_avisa_quando_consulta_falha(self) -> None:
+        out = io.StringIO()
+        with mock.patch.object(tools, "tool_version", return_value="2026.12.06"), \
+             mock.patch.object(updates, "latest_ytdlp", return_value=""), \
+             mock.patch.object(updates, "app_check", return_value=(False, "")), \
+             redirect_stdout(out):
+            cli.check_updates()
+        texto = out.getvalue()
+        self.assertIn("não consegui consultar", texto)
+        self.assertNotIn("sem versão nova", texto)
+
+    def test_check_updates_usa_o_canal_nightly(self) -> None:
+        with mock.patch.object(tools, "tool_version", return_value="2026.12.10.232943"), \
+             mock.patch.object(updates, "latest_ytdlp", return_value="2026.12.10.232943") as yt, \
+             mock.patch.object(updates, "app_check", return_value=(True, VERSION)), \
+             redirect_stdout(io.StringIO()):
+            cli.check_updates()
+        self.assertEqual(yt.call_args.args, ("nightly",))
 
     def test_loose_path_converts(self) -> None:
         with mock.patch.object(tools, "ensure_tools", return_value={}), \
