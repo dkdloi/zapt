@@ -15,10 +15,49 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from . import cli, convert, history, prefs, queue as fila, tools, ytdlp
+from . import cli, convert, history, prefs, queue as fila, tools, updates, ytdlp
 from .version import VERSION
 
 GITHUB = "https://github.com/dkdloi/zapt"
+
+
+class _ToolsWindow(tk.Toplevel):
+    """Janela de progresso do primeiro download das ferramentas."""
+
+    def __init__(self, master: tk.Misc) -> None:
+        super().__init__(master)
+        self.title("Zapt — preparando as ferramentas")
+        self.resizable(False, False)
+        self.transient(master)
+        try:
+            self.grab_set()
+        except tk.TclError:
+            pass
+        frame = ttk.Frame(self, padding=16)
+        frame.pack(fill="both", expand=True)
+        ttk.Label(
+            frame,
+            text=(
+                "Baixando o yt-dlp e o ffmpeg do GitHub.\n"
+                "Isso só acontece na primeira execução (ou ao atualizar)."
+            ),
+            justify="left",
+        ).pack(anchor="w")
+        self.label = tk.StringVar(value="Começando…")
+        ttk.Label(frame, textvariable=self.label).pack(anchor="w", pady=(10, 2))
+        self.bar = ttk.Progressbar(frame, maximum=100, length=380)
+        self.bar.pack(fill="x")
+        self.protocol("WM_DELETE_WINDOW", lambda: None)
+
+    def update_progress(self, done: int, total: int | None) -> None:
+        if total:
+            self.bar["value"] = int(done * 100 / total)
+            self.label.set(
+                f"{done // 1048576} MB de {total // 1048576} MB "
+                f"({int(done * 100 / total)}%)"
+            )
+        else:
+            self.label.set(f"{done // 1048576} MB")
 
 
 class ZaptApp(tk.Tk):
@@ -29,8 +68,11 @@ class ZaptApp(tk.Tk):
         self.minsize(760, 560)
         self.events: thread_queue.Queue = thread_queue.Queue()
         self.busy = False
+        self._tools_window: _ToolsWindow | None = None
+        self._pending_updates: list[tuple[str, object]] = []
         self._build()
         self.after(100, self._poll)
+        self.after(400, self._startup)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     # ------------------------------------------------------------------
@@ -224,8 +266,13 @@ class ZaptApp(tk.Tk):
         ttk.Checkbutton(frame, text="Avisar sobre novas versões do yt-dlp", variable=upd).grid(
             row=5, column=1, sticky="w", padx=6, pady=4
         )
+        app_upd = tk.BooleanVar(value=bool(prefs.get("app_update_check", True)))
+        self.pref_vars["app_update_check"] = app_upd
+        ttk.Checkbutton(frame, text="Avisar sobre novas versões do Zapt", variable=app_upd).grid(
+            row=6, column=1, sticky="w", padx=6, pady=4
+        )
         ttk.Button(frame, text="Salvar preferências", command=self._save_prefs).grid(
-            row=6, column=1, sticky="w", padx=6, pady=10
+            row=7, column=1, sticky="w", padx=6, pady=10
         )
         frame.columnconfigure(1, weight=1)
 
@@ -236,8 +283,11 @@ class ZaptApp(tk.Tk):
         ttk.Label(frame, textvariable=self.about_text, justify="left").pack(
             anchor="w", padx=14, pady=14
         )
-        ttk.Button(frame, text="Atualizar ferramentas", command=self._on_update_tools).pack(
+        ttk.Button(frame, text="Verificar atualizações", command=self._check_updates_now).pack(
             anchor="w", padx=14
+        )
+        ttk.Button(frame, text="Atualizar ferramentas", command=self._on_update_tools).pack(
+            anchor="w", padx=14, pady=6
         )
         ttk.Button(
             frame, text="Abrir página do projeto", command=lambda: webbrowser.open(GITHUB)
@@ -328,14 +378,17 @@ class ZaptApp(tk.Tk):
     # ------------------------------------------------------------------
     # trabalhos em segundo plano
     # ------------------------------------------------------------------
+    def _set_busy(self, busy: bool) -> None:
+        self.busy = busy
+        state = "disabled" if busy else "normal"
+        for button in (self.download_btn, self.convert_btn, self.resume_btn):
+            button.configure(state=state)
+
     def _start(self, target, *args) -> None:
         if self.busy:
             messagebox.showinfo("Zapt", "Já existe um trabalho em andamento.")
             return
-        self.busy = True
-        self.download_btn.configure(state="disabled")
-        self.convert_btn.configure(state="disabled")
-        self.resume_btn.configure(state="disabled")
+        self._set_busy(True)
 
         def runner() -> None:
             try:
@@ -362,6 +415,37 @@ class ZaptApp(tk.Tk):
                     self.status.set(str(value))
                 elif kind == "refresh_about":
                     self.about_text.set(str(value))
+                elif kind == "tool_progress":
+                    if self._tools_window is not None:
+                        self._tools_window.update_progress(*value)
+                elif kind == "tools_done":
+                    self._close_tools_window()
+                    self.status.set("Ferramentas prontas.")
+                    self._refresh_about()
+                    self._finish()
+                    self._check_updates()
+                elif kind == "tools_error":
+                    self._close_tools_window()
+                    self.status.set("Não foi possível baixar as ferramentas.")
+                    messagebox.showerror(
+                        "Zapt",
+                        "Não foi possível baixar o yt-dlp e o ffmpeg agora.\n\n"
+                        f"{value}\n\n"
+                        "Tente de novo pela aba Sobre → Atualizar ferramentas.",
+                    )
+                    self._finish()
+                elif kind == "update_ytdlp":
+                    self._queue_update("ytdlp", value)
+                elif kind == "update_app":
+                    self._queue_update("app", str(value))
+                elif kind == "update_none":
+                    messagebox.showinfo("Zapt", "Você já está com a versão mais recente.")
+                elif kind == "update_problem":
+                    messagebox.showwarning(
+                        "Zapt",
+                        "Não consegui consultar a versão mais recente de: "
+                        f"{value}.\n\nVerifique a conexão com a internet e tente de novo.",
+                    )
                 elif kind == "done":
                     self.status.set(str(value))
                     self.dl_progress["value"] = 0
@@ -376,11 +460,11 @@ class ZaptApp(tk.Tk):
         self.after(100, self._poll)
 
     def _finish(self) -> None:
-        self.busy = False
-        self.download_btn.configure(state="normal")
-        self.convert_btn.configure(state="normal")
-        self.resume_btn.configure(state="normal")
+        self._set_busy(False)
         self._refresh_queue()
+        pending, self._pending_updates = self._pending_updates, []
+        for kind, value in pending:
+            self._show_update(kind, value)
 
     def _log_dl(self, text: str) -> None:
         self.events.put(("log", text))
@@ -401,6 +485,131 @@ class ZaptApp(tk.Tk):
     def _tool_status(self, done: int, total: int | None) -> None:
         text = f"{int(done * 100 / total)}%" if total else f"{done // 1048576} MB"
         self.events.put(("status", f"Baixando ferramentas: {text}"))
+
+    # ------------------------------------------------------------------
+    # primeira execução e avisos de versão
+    # ------------------------------------------------------------------
+    def _startup(self) -> None:
+        """Baixa as ferramentas na primeira vez e procura versões novas."""
+        if tools.have_tools():
+            self._check_updates()
+        else:
+            self._first_run_download()
+
+    def _first_run_download(self) -> None:
+        if self.busy:
+            return
+        self._set_busy(True)
+        self.status.set("Baixando o yt-dlp e o ffmpeg (primeira execução)…")
+        self._tools_window = _ToolsWindow(self)
+
+        def worker() -> None:
+            try:
+                tools.ensure_tools(progress=self._tool_progress)
+            except Exception as exc:
+                self.events.put(("tools_error", str(exc)))
+            else:
+                self.events.put(("tools_done", ""))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _tool_progress(self, done: int, total: int | None) -> None:
+        self.events.put(("tool_progress", (done, total)))
+
+    def _close_tools_window(self) -> None:
+        if self._tools_window is not None:
+            try:
+                self._tools_window.grab_release()
+                self._tools_window.destroy()
+            except tk.TclError:
+                pass
+            self._tools_window = None
+
+    def _check_updates(self, force: bool = False) -> None:
+        check_ytdlp = bool(prefs.get("update_check", True))
+        check_app = bool(prefs.get("app_update_check", True))
+        if not (check_ytdlp or check_app):
+            if force:
+                messagebox.showinfo(
+                    "Zapt", "Os avisos de versão estão desligados nas Preferências."
+                )
+            return
+        self.status.set("Verificando atualizações…")
+
+        def worker() -> None:
+            found = False
+            problems: list[str] = []
+            if check_ytdlp:
+                installed = tools.tool_version("yt-dlp.exe")
+                channel = (
+                    updates.ytdlp_channel(installed)
+                    if updates.VERSION_RE.match(installed)
+                    else "stable"
+                )
+                latest = updates.latest_ytdlp(channel, force=force)
+                if not latest:
+                    problems.append("yt-dlp")
+                elif updates.is_newer(latest, installed):
+                    found = True
+                    self.events.put(("update_ytdlp", (latest, installed)))
+            if check_app:
+                ok, latest = updates.app_check(force=force)
+                if not ok:
+                    problems.append("Zapt")
+                elif latest and updates.is_newer(latest, VERSION):
+                    found = True
+                    self.events.put(("update_app", latest))
+            if force and not found:
+                if problems:
+                    self.events.put(("update_problem", ", ".join(problems)))
+                else:
+                    self.events.put(("update_none", ""))
+            if not self.busy:
+                self.events.put(("status", "Pronto."))
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _check_updates_now(self) -> None:
+        self._check_updates(force=True)
+
+    def _queue_update(self, kind: str, value) -> None:
+        if self.busy:
+            self._pending_updates.append((kind, value))
+        else:
+            self._show_update(kind, value)
+
+    def _show_update(self, kind: str, value) -> None:
+        if kind == "ytdlp":
+            latest, installed = value
+            self._ask_ytdlp_update(latest, installed)
+        elif kind == "app":
+            self._ask_app_update(str(value))
+
+    def _ask_ytdlp_update(self, latest: str, installed: str) -> None:
+        if not prefs.get("update_check", True) or prefs.get("update_seen") == latest:
+            return
+        prefs.set_value("update_seen", latest)
+        if messagebox.askyesno(
+            "Zapt",
+            "Há uma versão nova do yt-dlp.\n\n"
+            f"Você usa: {installed}\nNova: {latest}\n\n"
+            "O YouTube muda sempre e versões antigas podem dar erro 403. "
+            "Atualizar agora?",
+        ):
+            self._on_update_ytdlp()
+
+    def _ask_app_update(self, latest: str) -> None:
+        if not prefs.get("app_update_check", True) or prefs.get("app_update_seen") == latest:
+            return
+        prefs.set_value("app_update_seen", latest)
+        if messagebox.askyesno(
+            "Zapt",
+            "Há uma versão nova do Zapt.\n\n"
+            f"Você usa: {VERSION}\nNova: {latest}\n\n"
+            "Abrir o download do instalador novo? (o Windows deve avisar do "
+            "SmartScreen porque o instalador ainda não é assinado)",
+        ):
+            webbrowser.open(updates.app_installer_url(latest))
 
     # ------------------------------------------------------------------
     # ações
@@ -572,6 +781,15 @@ class ZaptApp(tk.Tk):
     def _update_tools_worker(self) -> None:
         tools.ensure_tools(force=True, progress=self._tool_status)
         self.events.put(("refresh_about", self._about_text()))
+
+    def _on_update_ytdlp(self) -> None:
+        self._start(self._update_ytdlp_worker)
+
+    def _update_ytdlp_worker(self) -> None:
+        self.events.put(("status", "Atualizando o yt-dlp…"))
+        tools.update_ytdlp(progress=self._tool_status)
+        self.events.put(("refresh_about", self._about_text()))
+        self.events.put(("status", "yt-dlp atualizado."))
 
     def _on_close(self) -> None:
         if self.busy and not messagebox.askyesno(

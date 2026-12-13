@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import convert, history, prefs, queue, tools, ytdlp
+from . import convert, history, prefs, queue, tools, updates, ytdlp
 from .version import VERSION
 
 
@@ -109,6 +109,35 @@ def convert_dir(folder: Path, args: argparse.Namespace) -> int:
         return 1
 
 
+def check_updates(force: bool = True) -> int:
+    """Mostra se há versão nova do yt-dlp e do Zapt.
+
+    "Sem versão nova" só aparece quando a consulta deu certo; se a rede falhar,
+    o comando avisa em vez de fingir que está tudo em dia.
+    """
+    installed = tools.tool_version("yt-dlp.exe")
+    channel = (
+        updates.ytdlp_channel(installed) if updates.VERSION_RE.match(installed) else "stable"
+    )
+    newer = updates.latest_ytdlp(channel, force=force)
+    if not newer:
+        print("yt-dlp: não consegui consultar a versão mais recente.")
+    elif updates.is_newer(newer, installed):
+        print(f"yt-dlp: você usa {installed}; nova {newer}")
+        print("  atualize com: zapt-cli --atualizar-ferramentas")
+    else:
+        print(f"yt-dlp: {installed} (sem versão nova)")
+    ok, latest = updates.app_check(force=force)
+    if not ok:
+        print("Zapt: não consegui consultar os releases.")
+    elif latest and updates.is_newer(latest, VERSION):
+        print(f"Zapt: você usa {VERSION}; nova {latest}")
+        print(f"  instalador: {updates.app_installer_url(latest)}")
+    else:
+        print(f"Zapt: {VERSION} (sem versão nova)")
+    return 0
+
+
 def show_queue() -> int:
     items = queue.items()
     if not items:
@@ -170,6 +199,11 @@ def build_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="baixa/atualiza yt-dlp e ffmpeg",
     )
+    parser.add_argument(
+        "--verificar-atualizacoes",
+        action="store_true",
+        help="consulta versões novas do Zapt e do yt-dlp",
+    )
     parser.add_argument("--fila", action="store_true", help="lista a fila")
     parser.add_argument("--retomar", action="store_true", help="retoma a fila pendente")
     parser.add_argument("--musica", nargs="+", metavar="URL", help="baixa música em MP3")
@@ -207,6 +241,8 @@ def main(argv: list[str] | None = None) -> int | None:
         return 0
     if args.atualizar_ferramentas:
         return 0 if _ensure_tools() else 1
+    if args.verificar_atualizacoes:
+        return check_updates()
     if args.fila:
         return show_queue()
     if args.retomar:

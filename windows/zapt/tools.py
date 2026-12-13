@@ -374,6 +374,21 @@ def ensure_tools(
     return tool_paths()
 
 
+def update_ytdlp(progress: Progress | None = None) -> Path:
+    """Baixa só o yt-dlp mais novo, mantendo o ffmpeg que já está no cache."""
+    asset = resolve_asset(YTDLP_API, YTDLP_PAGE, YTDLP_SUMS, YTDLP_ASSET)
+    base = paths.tools_dir()
+    base.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(prefix="zapt-ytdlp-") as tmp:
+        saved = download_file(asset.url, Path(tmp) / YTDLP_ASSET, asset.sha256, progress)
+        os.replace(saved, base / YTDLP_ASSET)
+    stamp = _read_stamp()
+    stamp["yt-dlp"] = asset.tag
+    stamp["checked_at"] = time.time()
+    _write_stamp(stamp)
+    return base / YTDLP_ASSET
+
+
 def run_tool(
     name: str,
     args: list[str],
