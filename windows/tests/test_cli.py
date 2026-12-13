@@ -35,14 +35,14 @@ class VersionTest(unittest.TestCase):
         out = io.StringIO()
         with mock.patch.object(tools, "tool_version", return_value="2026.12.06"), \
              mock.patch.object(updates, "latest_ytdlp", return_value="2026.12.07") as yt, \
-             mock.patch.object(updates, "app_check", return_value=(True, "2026.12.13.1")), \
+             mock.patch.object(updates, "app_check", return_value=(True, "2026.12.14")), \
              redirect_stdout(out):
             self.assertEqual(cli.check_updates(), 0)
         texto = out.getvalue()
         self.assertEqual(yt.call_args.args, ("stable",))
         self.assertIn("nova 2026.12.07", texto)
-        self.assertIn("nova 2026.12.13.1", texto)
-        self.assertIn("Zapt-2026.12.13.1-setup.exe", texto)
+        self.assertIn("nova 2026.12.14", texto)
+        self.assertIn("Zapt-2026.12.14-setup.exe", texto)
 
     def test_check_updates_quando_esta_em_dia(self) -> None:
         out = io.StringIO()
