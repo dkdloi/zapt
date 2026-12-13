@@ -16,6 +16,7 @@ import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from . import cli, convert, history, prefs, queue as fila, tools, updates, ytdlp
+from . import theme as ui
 from .version import VERSION
 
 GITHUB = "https://github.com/dkdloi/zapt"
@@ -24,30 +25,57 @@ GITHUB = "https://github.com/dkdloi/zapt"
 class _ToolsWindow(tk.Toplevel):
     """Janela de progresso do primeiro download das ferramentas."""
 
-    def __init__(self, master: tk.Misc) -> None:
+    def __init__(self, master: "ZaptApp") -> None:
         super().__init__(master)
+        self.theme = master.ui
+        pal = self.theme.palette
+        self.configure(bg=pal.bg)
         self.title("Zapt — preparando as ferramentas")
+        self.geometry("520x232")
         self.resizable(False, False)
         self.transient(master)
         try:
             self.grab_set()
         except tk.TclError:
             pass
-        frame = ttk.Frame(self, padding=16)
-        frame.pack(fill="both", expand=True)
-        ttk.Label(
-            frame,
+        card = tk.Frame(
+            self, bg=pal.card, highlightbackground=pal.border, highlightthickness=1
+        )
+        card.pack(fill="both", expand=True, padx=18, pady=18)
+        body = tk.Frame(card, bg=pal.card)
+        body.pack(fill="both", expand=True, padx=16, pady=14)
+        tk.Label(
+            body,
+            text="Preparando as ferramentas",
+            bg=pal.card,
+            fg=pal.text,
+            font=(self.theme.fonts.display, 14, "bold"),
+        ).pack(anchor="w")
+        tk.Label(
+            body,
             text=(
                 "Baixando o yt-dlp e o ffmpeg do GitHub.\n"
                 "Isso só acontece na primeira execução (ou ao atualizar)."
             ),
             justify="left",
-        ).pack(anchor="w")
+            bg=pal.card,
+            fg=pal.secondary,
+            font=(self.theme.fonts.body, 9),
+        ).pack(anchor="w", pady=(6, 12))
         self.label = tk.StringVar(value="Começando…")
-        ttk.Label(frame, textvariable=self.label).pack(anchor="w", pady=(10, 2))
-        self.bar = ttk.Progressbar(frame, maximum=100, length=380)
+        tk.Label(
+            body,
+            textvariable=self.label,
+            bg=pal.card,
+            fg=pal.secondary,
+            font=(self.theme.fonts.mono, 9),
+        ).pack(anchor="w", pady=(0, 6))
+        self.bar = ttk.Progressbar(
+            body, maximum=100, style="Accent.Horizontal.TProgressbar"
+        )
         self.bar.pack(fill="x")
         self.protocol("WM_DELETE_WINDOW", lambda: None)
+        self.after(80, lambda: ui.decorate(self, self.theme))
 
     def update_progress(self, done: int, total: int | None) -> None:
         if total:
@@ -63,16 +91,31 @@ class _ToolsWindow(tk.Toplevel):
 class ZaptApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
+        choice = str(prefs.get("theme", "sistema") or "sistema")
+        dark = None if choice not in ("claro", "escuro") else choice == "escuro"
+        self.ui = ui.theme_for(self, dark=dark)
+        self.pal = self.ui.palette
+        self.fonts = self.ui.fonts
+        self._theme_choice = choice
         self.title(f"Zapt {VERSION}")
-        self.geometry("880x680")
-        self.minsize(760, 560)
+        try:
+            screen = int(self.winfo_screenheight())
+        except Exception:
+            screen = 900
+        height = min(740, max(620, screen - 150))
+        self.geometry(f"980x{height}")
+        self.minsize(880, 620)
         self.events: thread_queue.Queue = thread_queue.Queue()
         self.busy = False
         self._tools_window: _ToolsWindow | None = None
         self._pending_updates: list[tuple[str, object]] = []
+        self._current = ""
+        self.pages: dict[str, tk.Frame] = {}
+        self._nav: dict[str, dict] = {}
         self._build()
         self.after(100, self._poll)
         self.after(400, self._startup)
+        self.after(80, lambda: ui.decorate(self, self.ui))
         self.protocol("WM_DELETE_WINDOW", self._on_close)
 
     # ------------------------------------------------------------------
@@ -80,224 +123,635 @@ class ZaptApp(tk.Tk):
     # ------------------------------------------------------------------
     def _build(self) -> None:
         style = ttk.Style(self)
-        if "vista" in style.theme_names():
-            style.theme_use("vista")
-        notebook = ttk.Notebook(self)
-        notebook.pack(fill="both", expand=True, padx=8, pady=8)
-        self._tab_download(notebook)
-        self._tab_convert(notebook)
-        self._tab_queue(notebook)
-        self._tab_prefs(notebook)
-        self._tab_about(notebook)
+        ui.apply(self, style, self.ui)
+        self.configure(bg=self.pal.bg)
+
+        shell = tk.Frame(self, bg=self.pal.bg)
+        shell.pack(fill="both", expand=True)
+
+        sidebar = tk.Frame(shell, bg=self.pal.sidebar, width=216)
+        sidebar.pack(side="left", fill="y")
+        sidebar.pack_propagate(False)
+        tk.Frame(shell, width=1, bg=self.pal.border).pack(side="left", fill="y")
+
+        area = tk.Frame(shell, bg=self.pal.bg)
+        area.pack(side="left", fill="both", expand=True)
+        self._status_bar(area)
+
+        self.page_area = tk.Frame(area, bg=self.pal.bg)
+        self.page_area.pack(fill="both", expand=True)
+        self.page_area.rowconfigure(0, weight=1)
+        self.page_area.columnconfigure(0, weight=1)
+
+        self._brand(sidebar)
+        nav = tk.Frame(sidebar, bg=self.pal.sidebar)
+        nav.pack(fill="x")
+        for key, label, glyph in (
+            ("download", "Baixar", "download"),
+            ("convert", "Converter", "convert"),
+            ("queue", "Fila", "queue"),
+            ("prefs", "Preferências", "settings"),
+            ("about", "Sobre", "about"),
+        ):
+            self._nav_item(nav, key, label, glyph)
+
+        self._page_download()
+        self._page_convert()
+        self._page_queue()
+        self._page_prefs()
+        self._page_about()
+        self._show_page("download")
+
+    def _brand(self, sidebar: tk.Frame) -> None:
+        brand = tk.Frame(sidebar, bg=self.pal.sidebar)
+        brand.pack(fill="x", padx=18, pady=(20, 14))
+        tk.Label(
+            brand,
+            text="Z",
+            bg=self.pal.accent,
+            fg=self.pal.accent_text,
+            font=(self.fonts.display, 12, "bold"),
+            padx=10,
+            pady=4,
+        ).pack(side="left")
+        name = tk.Frame(brand, bg=self.pal.sidebar)
+        name.pack(side="left", padx=(10, 0))
+        tk.Label(
+            name,
+            text="Zapt",
+            bg=self.pal.sidebar,
+            fg=self.pal.text,
+            font=(self.fonts.display, 15, "bold"),
+        ).pack(anchor="w")
+        tk.Label(
+            name,
+            text=f"v{VERSION}",
+            bg=self.pal.sidebar,
+            fg=self.pal.secondary,
+            font=(self.fonts.body, 9),
+        ).pack(anchor="w")
+
+    def _status_bar(self, parent: tk.Frame) -> None:
         self.status = tk.StringVar(value="Pronto.")
-        ttk.Label(self, textvariable=self.status, anchor="w").pack(fill="x", padx=10, pady=(0, 8))
+        ttk.Label(parent, textvariable=self.status, style="Status.TLabel").pack(
+            side="bottom", anchor="w", padx=26, pady=(8, 12)
+        )
+        tk.Frame(parent, height=1, bg=self.pal.border).pack(side="bottom", fill="x")
 
-    def _tab_download(self, notebook: ttk.Notebook) -> None:
-        frame = ttk.Frame(notebook)
-        notebook.add(frame, text="Baixar")
-        top = ttk.LabelFrame(frame, text="Links (um por linha)")
-        top.pack(fill="both", expand=True, padx=6, pady=6)
-        self.links = tk.Text(top, height=5, wrap="none")
-        self.links.pack(fill="both", expand=True, padx=6, pady=6)
+    def _nav_item(self, parent: tk.Frame, key: str, label: str, glyph: str) -> None:
+        p = self.pal
+        item = tk.Frame(parent, bg=p.sidebar, cursor="hand2")
+        item.pack(fill="x", padx=8, pady=1)
+        bar = tk.Frame(item, width=3, bg=p.sidebar)
+        bar.pack(side="left", fill="y", padx=(0, 8))
+        inner = tk.Frame(item, bg=p.sidebar)
+        inner.pack(side="left", fill="x", expand=True, pady=7)
+        parts: list[tk.Widget] = [item, bar, inner]
+        icon_label = None
+        if self.fonts.icon and ui.icon(glyph):
+            icon_label = tk.Label(
+                inner,
+                text=ui.icon(glyph),
+                bg=p.sidebar,
+                fg=p.secondary,
+                font=(self.fonts.icon, 12),
+            )
+            icon_label.pack(side="left", padx=(0, 10))
+            parts.append(icon_label)
+        text_label = tk.Label(
+            inner,
+            text=label,
+            bg=p.sidebar,
+            fg=p.text,
+            font=(self.fonts.body, 10),
+            anchor="w",
+        )
+        text_label.pack(side="left")
+        parts.append(text_label)
+        self._nav[key] = {
+            "item": item,
+            "bar": bar,
+            "parts": parts,
+            "icon": icon_label,
+            "label": text_label,
+        }
+        for part in parts:
+            part.bind("<Button-1>", lambda _event, k=key: self._show_page(k))
+            part.bind("<Enter>", lambda _event, k=key: self._nav_hover(k, True))
+            part.bind("<Leave>", lambda _event, k=key: self._nav_leave(k))
 
-        options = ttk.Frame(frame)
-        options.pack(fill="x", padx=6)
+    def _nav_paint(self, key: str, hover: bool = False) -> None:
+        info = self._nav.get(key)
+        if not info:
+            return
+        p = self.pal
+        selected = key == self._current
+        bg = p.nav_selected if selected else (p.nav_hover if hover else p.sidebar)
+        for part in info["parts"]:
+            if part is not info["bar"]:
+                part.configure(bg=bg)
+        info["bar"].configure(bg=p.accent if selected else bg)
+        if info["icon"] is not None:
+            info["icon"].configure(fg=p.accent if selected else p.secondary)
+        info["label"].configure(fg=p.text)
+
+    def _nav_hover(self, key: str, inside: bool) -> None:
+        if key != self._current:
+            self._nav_paint(key, hover=inside)
+
+    def _nav_leave(self, key: str) -> None:
+        self.after(20, lambda: self._nav_unhover(key))
+
+    def _nav_unhover(self, key: str) -> None:
+        if key == self._current:
+            return
+        info = self._nav.get(key)
+        if not info or not info["item"].winfo_exists():
+            return
+        item = info["item"]
+        px, py = self.winfo_pointerxy()
+        x1, y1 = item.winfo_rootx(), item.winfo_rooty()
+        if x1 <= px < x1 + item.winfo_width() and y1 <= py < y1 + item.winfo_height():
+            return
+        self._nav_paint(key, hover=False)
+
+    def _show_page(self, key: str) -> None:
+        page = self.pages.get(key)
+        if page is None:
+            return
+        self._current = key
+        page.tkraise()
+        for name in self.pages:
+            self._nav_paint(name)
+
+    def _page(self, key: str) -> tk.Frame:
+        frame = tk.Frame(self.page_area, bg=self.pal.bg)
+        frame.grid(row=0, column=0, sticky="nsew")
+        self.pages[key] = frame
+        return frame
+
+    def _header(self, page: tk.Frame, title: str, subtitle: str) -> None:
+        box = tk.Frame(page, bg=self.pal.bg)
+        box.pack(fill="x", padx=26, pady=(20, 12))
+        tk.Label(
+            box,
+            text=title,
+            bg=self.pal.bg,
+            fg=self.pal.text,
+            font=(self.fonts.display, 21, "bold"),
+        ).pack(anchor="w")
+        tk.Label(
+            box,
+            text=subtitle,
+            bg=self.pal.bg,
+            fg=self.pal.secondary,
+            font=(self.fonts.body, 10),
+        ).pack(anchor="w", pady=(2, 0))
+
+    def _card(
+        self, page: tk.Misc, title: str | None = None, expand: bool = False
+    ) -> tk.Frame:
+        card = tk.Frame(
+            page,
+            bg=self.pal.card,
+            highlightbackground=self.pal.border,
+            highlightthickness=1,
+        )
+        card.pack(
+            fill="both" if expand else "x",
+            expand=expand,
+            padx=26,
+            pady=(0, 10),
+        )
+        inner = tk.Frame(card, bg=self.pal.card)
+        inner.pack(fill="both", expand=True, padx=16, pady=13)
+        if title:
+            tk.Label(
+                inner,
+                text=title,
+                bg=self.pal.card,
+                fg=self.pal.text,
+                font=(self.fonts.body, 10, "bold"),
+            ).pack(anchor="w", pady=(0, 8))
+        return inner
+
+    def _card_label(self, parent: tk.Misc, text: str) -> tk.Label:
+        return tk.Label(
+            parent,
+            text=text,
+            bg=self.pal.card,
+            fg=self.pal.secondary,
+            font=(self.fonts.body, 9),
+        )
+
+    def _text_field(self, parent: tk.Misc, height: int, mono: bool = False):
+        holder = tk.Frame(parent, bg=self.pal.card)
+        font = (self.fonts.mono, 9) if mono else (self.fonts.body, 10)
+        box = tk.Text(
+            holder,
+            height=height,
+            wrap="none",
+            bg=self.pal.field,
+            fg=self.pal.text,
+            insertbackground=self.pal.text,
+            selectbackground=self.pal.selection,
+            selectforeground=self.pal.selection_text,
+            relief="flat",
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=self.pal.border,
+            highlightcolor=self.pal.accent,
+            padx=9,
+            pady=7,
+            font=font,
+        )
+        bar = ttk.Scrollbar(
+            holder,
+            orient="vertical",
+            command=box.yview,
+            style="Card.Vertical.TScrollbar",
+        )
+        box.configure(yscrollcommand=bar.set)
+        box.pack(side="left", fill="both", expand=True)
+        bar.pack(side="right", fill="y", padx=(6, 0))
+        return holder, box
+
+    def _log_box(self, parent: tk.Misc, height: int) -> tk.Text:
+        holder, box = self._text_field(parent, height, mono=True)
+        box.configure(state="disabled")
+        holder.pack(fill="both", expand=True)
+        return box
+
+    def _page_download(self) -> None:
+        page = self._page("download")
+        self._header(page, "Baixar", "Cole os links, escolha o formato e a qualidade.")
+
+        links_card = self._card(page, "Links (um por linha)")
+        holder, self.links = self._text_field(links_card, 4)
+        holder.pack(fill="both", expand=True)
+
+        opts = self._card(page, "Opções")
+        row = tk.Frame(opts, bg=self.pal.card)
+        row.pack(fill="x")
         self.kind = tk.StringVar(value="musica")
         ttk.Radiobutton(
-            options, text="Música (MP3)", value="musica", variable=self.kind,
+            row,
+            text="Música (MP3)",
+            value="musica",
+            variable=self.kind,
             command=self._update_qualities,
-        ).grid(row=0, column=0, sticky="w", padx=4, pady=3)
+            style="Card.TRadiobutton",
+        ).pack(side="left", padx=(0, 14))
         ttk.Radiobutton(
-            options, text="Vídeo (MP4)", value="video", variable=self.kind,
+            row,
+            text="Vídeo (MP4)",
+            value="video",
+            variable=self.kind,
             command=self._update_qualities,
-        ).grid(row=0, column=1, sticky="w", padx=4, pady=3)
-        ttk.Label(options, text="Qualidade:").grid(row=0, column=2, sticky="e", padx=(18, 4))
-        self.quality = ttk.Combobox(options, state="readonly", width=16)
-        self.quality.grid(row=0, column=3, sticky="w")
+            style="Card.TRadiobutton",
+        ).pack(side="left")
+        self._card_label(row, "Qualidade").pack(side="left", padx=(24, 6))
+        self.quality = ttk.Combobox(
+            row, state="readonly", width=12, style="Field.TCombobox"
+        )
+        self.quality.pack(side="left")
+
+        row2 = tk.Frame(opts, bg=self.pal.card)
+        row2.pack(fill="x", pady=(10, 0))
         self.playlist = tk.BooleanVar(value=False)
-        ttk.Checkbutton(options, text="Playlist inteira", variable=self.playlist).grid(
-            row=1, column=0, sticky="w", padx=4
-        )
+        ttk.Checkbutton(
+            row2,
+            text="Playlist inteira",
+            variable=self.playlist,
+            style="Card.TCheckbutton",
+        ).pack(side="left", padx=(0, 14))
         self.subtitles = tk.BooleanVar(value=False)
-        ttk.Checkbutton(options, text="Legendas do autor", variable=self.subtitles).grid(
-            row=1, column=1, sticky="w", padx=4
-        )
+        ttk.Checkbutton(
+            row2,
+            text="Legendas do autor",
+            variable=self.subtitles,
+            style="Card.TCheckbutton",
+        ).pack(side="left", padx=(0, 14))
         self.queue_it = tk.BooleanVar(value=False)
-        ttk.Checkbutton(options, text="Só adicionar à fila", variable=self.queue_it).grid(
-            row=1, column=2, columnspan=2, sticky="w", padx=4
-        )
+        ttk.Checkbutton(
+            row2,
+            text="Só adicionar à fila",
+            variable=self.queue_it,
+            style="Card.TCheckbutton",
+        ).pack(side="left")
 
-        dest = ttk.Frame(frame)
-        dest.pack(fill="x", padx=6, pady=6)
-        ttk.Label(dest, text="Pasta:").pack(side="left")
+        dest_row = tk.Frame(opts, bg=self.pal.card)
+        dest_row.pack(fill="x", pady=(10, 0))
+        self._card_label(dest_row, "Pasta").pack(side="left", padx=(0, 6))
         self.dest = tk.StringVar()
-        ttk.Entry(dest, textvariable=self.dest).pack(side="left", fill="x", expand=True, padx=4)
-        ttk.Button(dest, text="Escolher…", command=self._choose_dest).pack(side="left")
+        ttk.Entry(dest_row, textvariable=self.dest, style="Field.TEntry").pack(
+            side="left", fill="x", expand=True
+        )
+        ttk.Button(
+            dest_row,
+            text="Escolher…",
+            command=self._choose_dest,
+            style="Secondary.TButton",
+        ).pack(side="left", padx=(8, 0))
+        ttk.Button(
+            dest_row,
+            text="Abrir pasta",
+            command=self._open_dest,
+            style="Secondary.TButton",
+        ).pack(side="left", padx=(6, 0))
 
-        actions = ttk.Frame(frame)
-        actions.pack(fill="x", padx=6)
-        self.download_btn = ttk.Button(actions, text="Baixar", command=self._on_download)
-        self.download_btn.pack(side="left")
-        ttk.Button(actions, text="Abrir pasta", command=self._open_dest).pack(side="left", padx=6)
+        actions = tk.Frame(opts, bg=self.pal.card)
+        actions.pack(fill="x", pady=(12, 0))
+        self.download_btn = ttk.Button(
+            actions, text="Baixar", command=self._on_download, style="Accent.TButton"
+        )
+        self.download_btn.pack(side="right")
 
-        self.dl_progress = ttk.Progressbar(frame, maximum=100)
-        self.dl_progress.pack(fill="x", padx=6, pady=(8, 4))
-        self.dl_log = self._log_box(frame, 10)
+        log_card = self._card(page, "Progresso", expand=True)
+        self.dl_progress = ttk.Progressbar(
+            log_card, maximum=100, style="Accent.Horizontal.TProgressbar"
+        )
+        self.dl_progress.pack(fill="x", pady=(0, 10))
+        self.dl_log = self._log_box(log_card, 4)
+
         self._update_qualities()
         self.dest.set(str(prefs.output_dir("musica")))
 
-    def _tab_convert(self, notebook: ttk.Notebook) -> None:
-        frame = ttk.Frame(notebook)
-        notebook.add(frame, text="Converter")
-        source = ttk.LabelFrame(frame, text="Arquivo ou pasta")
-        source.pack(fill="x", padx=6, pady=6)
-        self.conv_source = tk.StringVar()
-        ttk.Entry(source, textvariable=self.conv_source).pack(
-            side="left", fill="x", expand=True, padx=6, pady=6
+    def _page_convert(self) -> None:
+        page = self._page("convert")
+        self._header(
+            page,
+            "Converter",
+            "Ajuste o formato para Discord, WhatsApp ou redes sociais.",
         )
-        ttk.Button(source, text="Arquivo…", command=self._choose_file).pack(side="left", padx=2)
-        ttk.Button(source, text="Pasta…", command=self._choose_folder).pack(side="left", padx=2)
 
-        opts = ttk.Frame(frame)
-        opts.pack(fill="x", padx=6)
-        ttk.Label(opts, text="Preset:").grid(row=0, column=0, sticky="e")
-        self.preset = ttk.Combobox(opts, state="readonly", width=34)
+        source = self._card(page, "Arquivo ou pasta")
+        row = tk.Frame(source, bg=self.pal.card)
+        row.pack(fill="x")
+        self.conv_source = tk.StringVar()
+        ttk.Entry(row, textvariable=self.conv_source, style="Field.TEntry").pack(
+            side="left", fill="x", expand=True
+        )
+        ttk.Button(
+            row,
+            text="Arquivo…",
+            command=self._choose_file,
+            style="Secondary.TButton",
+        ).pack(side="left", padx=(8, 0))
+        ttk.Button(
+            row,
+            text="Pasta…",
+            command=self._choose_folder,
+            style="Secondary.TButton",
+        ).pack(side="left", padx=(6, 0))
+
+        opts = self._card(page, "Opções de conversão")
+        line = tk.Frame(opts, bg=self.pal.card)
+        line.pack(fill="x")
+        self._card_label(line, "Preset").pack(side="left", padx=(0, 6))
+        self.preset = ttk.Combobox(
+            line, state="readonly", width=30, style="Field.TCombobox"
+        )
         self.preset["values"] = [label for _, label in convert.preset_labels()]
         self.preset.current(0)
-        self.preset.grid(row=0, column=1, sticky="w", padx=4, pady=3)
+        self.preset.pack(side="left")
         self.normalize = tk.BooleanVar(value=bool(prefs.get("normalize", False)))
-        ttk.Checkbutton(opts, text="Normalizar volume", variable=self.normalize).grid(
-            row=0, column=2, sticky="w", padx=8
-        )
+        ttk.Checkbutton(
+            line,
+            text="Normalizar volume",
+            variable=self.normalize,
+            style="Card.TCheckbutton",
+        ).pack(side="left", padx=(18, 0))
         self.cut_silence = tk.BooleanVar(value=bool(prefs.get("cut_silence", False)))
-        ttk.Checkbutton(opts, text="Cortar silêncio", variable=self.cut_silence).grid(
-            row=0, column=3, sticky="w", padx=8
-        )
+        ttk.Checkbutton(
+            line,
+            text="Cortar silêncio",
+            variable=self.cut_silence,
+            style="Card.TCheckbutton",
+        ).pack(side="left", padx=(14, 0))
+
+        line2 = tk.Frame(opts, bg=self.pal.card)
+        line2.pack(fill="x", pady=(10, 0))
         self.recursive = tk.BooleanVar(value=False)
-        ttk.Checkbutton(opts, text="Incluir subpastas", variable=self.recursive).grid(
-            row=1, column=0, columnspan=2, sticky="w", padx=4
-        )
-        ttk.Label(opts, text="Recorte (segundos):").grid(row=1, column=2, sticky="e")
-        rec = ttk.Frame(opts)
-        rec.grid(row=1, column=3, sticky="w")
+        ttk.Checkbutton(
+            line2,
+            text="Incluir subpastas",
+            variable=self.recursive,
+            style="Card.TCheckbutton",
+        ).pack(side="left", padx=(0, 18))
+        self._card_label(line2, "Recorte (segundos)").pack(side="left")
         self.clip_start = tk.StringVar()
         self.clip_end = tk.StringVar()
-        ttk.Entry(rec, textvariable=self.clip_start, width=6).pack(side="left")
-        ttk.Label(rec, text=" até ").pack(side="left")
-        ttk.Entry(rec, textvariable=self.clip_end, width=6).pack(side="left")
+        ttk.Entry(
+            line2, textvariable=self.clip_start, width=6, style="Field.TEntry"
+        ).pack(side="left", padx=(6, 0))
+        self._card_label(line2, "até").pack(side="left", padx=4)
+        ttk.Entry(
+            line2, textvariable=self.clip_end, width=6, style="Field.TEntry"
+        ).pack(side="left")
 
-        actions = ttk.Frame(frame)
-        actions.pack(fill="x", padx=6, pady=6)
-        self.convert_btn = ttk.Button(actions, text="Converter", command=self._on_convert)
-        self.convert_btn.pack(side="left")
-        self.conv_progress = ttk.Progressbar(frame, maximum=100)
-        self.conv_progress.pack(fill="x", padx=6, pady=(4, 4))
-        self.conv_log = self._log_box(frame, 10)
+        actions = tk.Frame(page, bg=self.pal.bg)
+        actions.pack(fill="x", padx=26, pady=(0, 10))
+        self.convert_btn = ttk.Button(
+            actions, text="Converter", command=self._on_convert, style="Accent.TButton"
+        )
+        self.convert_btn.pack(side="right")
 
-    def _tab_queue(self, notebook: ttk.Notebook) -> None:
-        frame = ttk.Frame(notebook)
-        notebook.add(frame, text="Fila")
+        log_card = self._card(page, "Progresso")
+        self.conv_progress = ttk.Progressbar(
+            log_card, maximum=100, style="Accent.Horizontal.TProgressbar"
+        )
+        self.conv_progress.pack(fill="x", pady=(0, 10))
+        self.conv_log = self._log_box(log_card, 9)
+
+    def _page_queue(self) -> None:
+        page = self._page("queue")
+        self._header(page, "Fila", "Downloads guardados para depois.")
+        card = self._card(page, expand=True)
         self.queue_tree = ttk.Treeview(
-            frame, columns=("id", "status", "tipo", "url"), show="headings", height=14
+            card,
+            columns=("id", "status", "tipo", "url"),
+            show="headings",
+            height=14,
+            style="Treeview",
         )
         for column, title, width in (
-            ("id", "ID", 90),
-            ("status", "Status", 90),
-            ("tipo", "Tipo", 80),
-            ("url", "Link / arquivo", 500),
+            ("id", "ID", 110),
+            ("status", "Status", 110),
+            ("tipo", "Tipo", 90),
+            ("url", "Link / arquivo", 560),
         ):
             self.queue_tree.heading(column, text=title)
-            self.queue_tree.column(column, width=width, anchor="w")
-        self.queue_tree.pack(fill="both", expand=True, padx=6, pady=6)
-        actions = ttk.Frame(frame)
-        actions.pack(fill="x", padx=6, pady=(0, 6))
-        ttk.Button(actions, text="Atualizar", command=self._refresh_queue).pack(side="left")
-        self.resume_btn = ttk.Button(actions, text="Retomar pendentes", command=self._on_resume)
-        self.resume_btn.pack(side="left", padx=6)
-        ttk.Button(actions, text="Limpar concluídos", command=self._clear_done).pack(side="left")
+            self.queue_tree.column(
+                column, width=width, anchor="w", stretch=column == "url"
+            )
+        self.queue_tree.pack(fill="both", expand=True)
+        actions = tk.Frame(card, bg=self.pal.card)
+        actions.pack(fill="x", pady=(10, 0))
+        ttk.Button(
+            actions,
+            text="Atualizar",
+            command=self._refresh_queue,
+            style="Secondary.TButton",
+        ).pack(side="left")
+        self.resume_btn = ttk.Button(
+            actions,
+            text="Retomar pendentes",
+            command=self._on_resume,
+            style="Accent.TButton",
+        )
+        self.resume_btn.pack(side="left", padx=8)
+        ttk.Button(
+            actions,
+            text="Limpar concluídos",
+            command=self._clear_done,
+            style="Secondary.TButton",
+        ).pack(side="left")
         self._refresh_queue()
 
-    def _tab_prefs(self, notebook: ttk.Notebook) -> None:
-        frame = ttk.Frame(notebook)
-        notebook.add(frame, text="Preferências")
+    def _page_prefs(self) -> None:
+        page = self._page("prefs")
+        self._header(page, "Preferências", "Pastas, cookies e opções de download.")
+        card = self._card(page)
         self.pref_vars: dict[str, tk.Variable] = {}
-        rows = [
-            ("dir_musica", "Pasta de música"),
-            ("dir_video", "Pasta de vídeo"),
-        ]
-        for index, (key, label) in enumerate(rows):
-            ttk.Label(frame, text=label + ":").grid(row=index, column=0, sticky="e", padx=6, pady=4)
+
+        def label(text: str, row: int) -> None:
+            tk.Label(
+                card,
+                text=text,
+                bg=self.pal.card,
+                fg=self.pal.text,
+                font=(self.fonts.body, 10),
+            ).grid(row=row, column=0, sticky="e", padx=(0, 12), pady=5)
+
+        for index, key, text in (
+            (0, "dir_musica", "Pasta de música"),
+            (1, "dir_video", "Pasta de vídeo"),
+        ):
+            label(text, index)
             var = tk.StringVar(value=str(prefs.get(key, "") or ""))
             self.pref_vars[key] = var
-            ttk.Entry(frame, textvariable=var, width=60).grid(
-                row=index, column=1, sticky="we", padx=6, pady=4
+            ttk.Entry(card, textvariable=var, style="Field.TEntry").grid(
+                row=index, column=1, sticky="we", pady=5
             )
             ttk.Button(
-                frame, text="…", command=lambda v=var: self._choose_into(v)
-            ).grid(row=index, column=2, padx=4)
-        ttk.Label(frame, text="Cookies do navegador:").grid(
-            row=2, column=0, sticky="e", padx=6, pady=4
-        )
+                card,
+                text="Escolher…",
+                command=lambda v=var: self._choose_into(v),
+                style="Secondary.TButton",
+            ).grid(row=index, column=2, padx=(8, 0), pady=5)
+
+        label("Cookies do navegador", 2)
         cookies = tk.StringVar(value=str(prefs.get("cookies", "") or ""))
         self.pref_vars["cookies"] = cookies
         ttk.Combobox(
-            frame,
+            card,
             textvariable=cookies,
             values=["", "firefox", "chrome", "chromium", "edge", "brave", "opera", "vivaldi"],
-            width=20,
-        ).grid(row=2, column=1, sticky="w", padx=6)
-        ttk.Label(frame, text="Nome do arquivo:").grid(row=3, column=0, sticky="e", padx=6)
+            width=18,
+            style="Field.TCombobox",
+        ).grid(row=2, column=1, sticky="w", pady=5)
+        self._card_label(
+            card, "Opcional: usa os cookies do navegador em vídeos que pedem login."
+        ).grid(row=3, column=1, sticky="w", pady=(0, 6))
+
+        label("Nome do arquivo", 4)
         name_tpl = tk.StringVar(value=str(prefs.get("name_tpl", "titulo") or "titulo"))
         self.pref_vars["name_tpl"] = name_tpl
         ttk.Combobox(
-            frame,
+            card,
             textvariable=name_tpl,
             values=["titulo", "canal", "data", "artista"],
             state="readonly",
-            width=20,
-        ).grid(row=3, column=1, sticky="w", padx=6)
+            width=18,
+            style="Field.TCombobox",
+        ).grid(row=4, column=1, sticky="w", pady=5)
+
+        label("Tema", 5)
+        theme_var = tk.StringVar(value=self._theme_choice)
+        self.pref_vars["theme"] = theme_var
+        ttk.Combobox(
+            card,
+            textvariable=theme_var,
+            values=["sistema", "claro", "escuro"],
+            state="readonly",
+            width=18,
+            style="Field.TCombobox",
+        ).grid(row=5, column=1, sticky="w", pady=5)
+        self._card_label(
+            card, "Reinicie o Zapt para aplicar o tema escolhido."
+        ).grid(row=6, column=1, sticky="w", pady=(0, 6))
+
         meta = tk.BooleanVar(value=bool(prefs.get("meta_clean", True)))
         self.pref_vars["meta_clean"] = meta
-        ttk.Checkbutton(frame, text="Limpar metadados de música", variable=meta).grid(
-            row=4, column=1, sticky="w", padx=6, pady=4
-        )
+        ttk.Checkbutton(
+            card,
+            text="Limpar metadados de música",
+            variable=meta,
+            style="Card.TCheckbutton",
+        ).grid(row=7, column=1, columnspan=2, sticky="w", pady=(6, 0))
+
         upd = tk.BooleanVar(value=bool(prefs.get("update_check", True)))
         self.pref_vars["update_check"] = upd
-        ttk.Checkbutton(frame, text="Avisar sobre novas versões do yt-dlp", variable=upd).grid(
-            row=5, column=1, sticky="w", padx=6, pady=4
-        )
+        ttk.Checkbutton(
+            card,
+            text="Avisar sobre novas versões do yt-dlp",
+            variable=upd,
+            style="Card.TCheckbutton",
+        ).grid(row=8, column=1, columnspan=2, sticky="w", pady=(6, 0))
+
         app_upd = tk.BooleanVar(value=bool(prefs.get("app_update_check", True)))
         self.pref_vars["app_update_check"] = app_upd
-        ttk.Checkbutton(frame, text="Avisar sobre novas versões do Zapt", variable=app_upd).grid(
-            row=6, column=1, sticky="w", padx=6, pady=4
-        )
-        ttk.Button(frame, text="Salvar preferências", command=self._save_prefs).grid(
-            row=7, column=1, sticky="w", padx=6, pady=10
-        )
-        frame.columnconfigure(1, weight=1)
+        ttk.Checkbutton(
+            card,
+            text="Avisar sobre novas versões do Zapt",
+            variable=app_upd,
+            style="Card.TCheckbutton",
+        ).grid(row=9, column=1, columnspan=2, sticky="w", pady=(6, 0))
 
-    def _tab_about(self, notebook: ttk.Notebook) -> None:
-        frame = ttk.Frame(notebook)
-        notebook.add(frame, text="Sobre")
-        self.about_text = tk.StringVar(value="")
-        ttk.Label(frame, textvariable=self.about_text, justify="left").pack(
-            anchor="w", padx=14, pady=14
-        )
-        ttk.Button(frame, text="Verificar atualizações", command=self._check_updates_now).pack(
-            anchor="w", padx=14
-        )
-        ttk.Button(frame, text="Atualizar ferramentas", command=self._on_update_tools).pack(
-            anchor="w", padx=14, pady=6
-        )
         ttk.Button(
-            frame, text="Abrir página do projeto", command=lambda: webbrowser.open(GITHUB)
-        ).pack(anchor="w", padx=14, pady=6)
-        self._refresh_about()
+            card,
+            text="Salvar preferências",
+            command=self._save_prefs,
+            style="Accent.TButton",
+        ).grid(row=10, column=1, columnspan=2, sticky="e", pady=(16, 0))
+        card.columnconfigure(1, weight=1)
 
-    def _log_box(self, parent: tk.Widget, height: int) -> tk.Text:
-        box = tk.Text(parent, height=height, state="disabled", wrap="word")
-        box.pack(fill="both", expand=True, padx=6, pady=(0, 6))
-        return box
+    def _page_about(self) -> None:
+        page = self._page("about")
+        self._header(page, "Sobre", "Versão instalada e ferramentas.")
+        card = self._card(page)
+        self.about_text = tk.StringVar(value="")
+        tk.Label(
+            card,
+            textvariable=self.about_text,
+            justify="left",
+            anchor="w",
+            bg=self.pal.card,
+            fg=self.pal.text,
+            font=(self.fonts.body, 10),
+        ).pack(fill="x", anchor="w", pady=(0, 14))
+        row = tk.Frame(card, bg=self.pal.card)
+        row.pack(fill="x")
+        ttk.Button(
+            row,
+            text="Verificar atualizações",
+            command=self._check_updates_now,
+            style="Accent.TButton",
+        ).pack(side="left")
+        ttk.Button(
+            row,
+            text="Atualizar ferramentas",
+            command=self._on_update_tools,
+            style="Secondary.TButton",
+        ).pack(side="left", padx=8)
+        ttk.Button(
+            row,
+            text="Abrir página do projeto",
+            command=lambda: webbrowser.open(GITHUB),
+            style="Secondary.TButton",
+        ).pack(side="left")
+        self._refresh_about()
 
     # ------------------------------------------------------------------
     # utilidades de interface
@@ -373,7 +827,10 @@ class ZaptApp(tk.Tk):
     def _save_prefs(self) -> None:
         values = {key: var.get() for key, var in self.pref_vars.items()}
         prefs.set_many(values)
-        self.status.set("Preferências salvas.")
+        if str(values.get("theme", "")) != self._theme_choice:
+            self.status.set("Preferências salvas. Reinicie o Zapt para aplicar o tema.")
+        else:
+            self.status.set("Preferências salvas.")
 
     # ------------------------------------------------------------------
     # trabalhos em segundo plano
@@ -431,7 +888,7 @@ class ZaptApp(tk.Tk):
                         "Zapt",
                         "Não foi possível baixar o yt-dlp e o ffmpeg agora.\n\n"
                         f"{value}\n\n"
-                        "Tente de novo pela aba Sobre → Atualizar ferramentas.",
+                        "Tente de novo pela página Sobre → Atualizar ferramentas.",
                     )
                     self._finish()
                 elif kind == "update_ytdlp":

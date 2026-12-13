@@ -29,7 +29,7 @@ DEFAULTS: dict[str, Any] = {
     "cut_silence": False,
     "convert_preset": "discord_video",
     "queue_resume": True,
-    "theme": "claro",
+    "theme": "sistema",
 }
 
 _cache: dict[str, Any] | None = None

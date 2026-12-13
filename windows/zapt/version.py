@@ -3,4 +3,4 @@
 Mantenha este valor igual a windows/VERSION; o workflow confere.
 """
 
-VERSION = "2026.12.13"
+VERSION = "2026.12.13.1"
