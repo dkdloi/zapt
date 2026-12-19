@@ -5,6 +5,7 @@ Comment=Baixa músicas e vídeos e converte para compartilhar
 Comment[en]=Download music (MP3) and videos (MP4)
 Exec=zapt %U
 Icon=zapt
+StartupWMClass=zapt
 Terminal=false
 Categories=AudioVideo;Network;
 Actions=Musica;Video;Converter;Atualizar;
