@@ -32,17 +32,18 @@ class VersionTest(unittest.TestCase):
         self.assertEqual(cli._audio_quality("melhor"), "0")
 
     def test_check_updates_mostra_as_duas_versoes(self) -> None:
+        nova = "2099.01.01"  # sempre mais nova que VERSION
         out = io.StringIO()
         with mock.patch.object(tools, "tool_version", return_value="2026.12.06"), \
              mock.patch.object(updates, "latest_ytdlp", return_value="2026.12.07") as yt, \
-             mock.patch.object(updates, "app_check", return_value=(True, "2026.12.14")), \
+             mock.patch.object(updates, "app_check", return_value=(True, nova)), \
              redirect_stdout(out):
             self.assertEqual(cli.check_updates(), 0)
         texto = out.getvalue()
         self.assertEqual(yt.call_args.args, ("stable",))
         self.assertIn("nova 2026.12.07", texto)
-        self.assertIn("nova 2026.12.14", texto)
-        self.assertIn("Zapt-2026.12.14-setup.exe", texto)
+        self.assertIn(f"nova {nova}", texto)
+        self.assertIn(f"Zapt-{nova}-setup.exe", texto)
 
     def test_check_updates_quando_esta_em_dia(self) -> None:
         out = io.StringIO()
