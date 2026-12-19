@@ -15,7 +15,7 @@ from pathlib import Path
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-from . import cli, convert, history, prefs, queue as fila, tools, updates, ytdlp
+from . import cli, convert, icon, history, prefs, queue as fila, tools, updates, ytdlp
 from . import theme as ui
 from .version import VERSION
 
@@ -31,6 +31,10 @@ class _ToolsWindow(tk.Toplevel):
         pal = self.theme.palette
         self.configure(bg=pal.bg)
         self.title("Zapt — preparando as ferramentas")
+        try:
+            self._icon = icon.apply_to(self, default=False)
+        except Exception:
+            self._icon = None
         self.geometry("520x232")
         self.resizable(False, False)
         self.transient(master)
@@ -98,6 +102,10 @@ class ZaptApp(tk.Tk):
         self.fonts = self.ui.fonts
         self._theme_choice = choice
         self.title(f"Zapt {VERSION}")
+        try:
+            self._icon = icon.apply_to(self)
+        except Exception:
+            self._icon = None
         try:
             screen = int(self.winfo_screenheight())
         except Exception:
