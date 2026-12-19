@@ -3,6 +3,13 @@
 O número da versão é a data (`ano.mês.dia`). O arquivo `VERSION` guarda a versão mais recente;
 o Zapt confere esse arquivo de vez em quando e avisa quando há uma nova.
 
+## 2026.12.19.1
+- **Ícone do Zapt nas janelas:** as janelas do app agora mostram o ícone do Zapt na barra
+  de tarefas, no Alt+Tab e na barra de título (antes o sistema via as janelas como sendo do
+  `zenity`, que só desenha a interface, e mostrava o ícone genérico dele). O atalho na área
+  de trabalho continua com o ícone certo. Os atalhos criados pelo app também passam a declarar
+  a classe da janela (`StartupWMClass=zapt`) para o sistema associar a janela aberta ao Zapt.
+
 ## 2026.12.19
 - **Várias janelas do Zapt ao mesmo tempo:** as preferências, o histórico de tamanhos e a fila de
   downloads pendente agora são gravados com segurança quando você abre vários arquivos de uma vez

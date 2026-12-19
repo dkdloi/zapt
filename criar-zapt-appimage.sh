@@ -174,7 +174,7 @@ HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 export PATH="$HERE/usr/bin:$PATH"
 export LC_NUMERIC=C
 
-ZAPT_VERSION="2026.12.19"
+ZAPT_VERSION="2026.12.19.1"
 APP_SHARE="$HERE/usr/share/ytdlp-app"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/yt-dlp-appimage"
 USER_BIN="$DATA_DIR/yt-dlp"            # cópia do yt-dlp que o app atualiza
@@ -489,6 +489,7 @@ Name=Zapt
 Comment=Baixa músicas (MP3) e vídeos (MP4)
 Exec="$APPIMG" %U
 Icon=zapt
+StartupWMClass=zapt
 Terminal=false
 Categories=AudioVideo;Network;
 Actions=Musica;Video;Converter;Atualizar;
@@ -517,6 +518,7 @@ Name=Converter para compartilhar (Zapt)
 Comment=Converte vídeos e músicas para Discord, WhatsApp e redes sociais
 Exec="$APPIMG" --converter %F
 Icon=zapt
+StartupWMClass=zapt
 Terminal=false
 Categories=AudioVideo;
 MimeType=video/mp4;video/x-matroska;video/webm;video/quicktime;video/x-msvideo;video/mpeg;video/ogg;video/3gpp;video/x-flv;video/x-ms-wmv;audio/mpeg;audio/mp4;audio/x-m4a;audio/ogg;audio/flac;audio/x-flac;audio/x-wav;audio/wav;audio/webm;audio/aac;audio/opus;audio/x-opus+ogg;
@@ -560,6 +562,17 @@ RUNLOG=""
 have_gui() {
     command -v zenity >/dev/null 2>&1 && { [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; }
 }
+# Todas as janelas do Zapt são do zenity. Sem estes argumentos o sistema vê uma janela
+# "zenity" (ícone genérico na barra de tarefas/Alt+Tab) em vez do Zapt. O --class/--name
+# casa com StartupWMClass=zapt dos atalhos; o --window-icon cobre quem abre o AppImage direto.
+ZAPT_UI_ICON="$HERE/zapt.png"
+zenity_ui() {
+    if [ -f "$ZAPT_UI_ICON" ]; then
+        zenity --class=zapt --name=zapt --window-icon="$ZAPT_UI_ICON" "$@"
+    else
+        zenity --class=zapt --name=zapt "$@"
+    fi
+}
 have_tty() { [ -t 0 ] && [ -t 1 ]; }
 pause() { IFS= read -r -p "Pressione Enter para continuar. " _ </dev/tty || true; }
 
@@ -572,7 +585,7 @@ ui_menu() {
             IFS='|' read -r id lbl <<<"$row"
             args+=("$id" "$lbl")
         done
-        zenity --list --title="$title" --text="$text" --width=500 \
+        zenity_ui --list --title="$title" --text="$text" --width=500 \
             --height=$((190 + 38 * ${#rows[@]})) \
             --column=id --column="Ação" --hide-column=1 --print-column=1 \
             --ok-label="Escolher" --cancel-label="$cancel" "${args[@]}" 2>/dev/null
@@ -617,7 +630,7 @@ ui_choose() {
         done
         height=$((250 + 34 * ${#rows[@]}))
         [ "$height" -gt 640 ] && height=640
-        zenity --list --radiolist --title="$title" --text="$text" --width=760 --height="$height" \
+        zenity_ui --list --radiolist --title="$title" --text="$text" --width=760 --height="$height" \
             --column="" --column=id --column="$h1" --column="$h2" --hide-column=2 --print-column=2 \
             --ok-label="Continuar" --cancel-label="Voltar" "${args[@]}" 2>/dev/null
         return $?
@@ -648,7 +661,7 @@ ui_choose() {
 ui_entry() {
     local v
     if [ "$UI" = gui ]; then
-        zenity --entry --title="$1" --text="$2" --entry-text="${3:-}" --width=540 \
+        zenity_ui --entry --title="$1" --text="$2" --entry-text="${3:-}" --width=540 \
             --ok-label="Continuar" --cancel-label="Cancelar" 2>/dev/null
         return $?
     fi
@@ -665,7 +678,7 @@ ui_links() {
     if [ "$UI" = gui ]; then
         mkwork
         printf '%s\n' "# $1" "# Uma linha por link. Linhas que começam com # são ignoradas." "" >"$WORKD/links.txt"
-        zenity --text-info --editable --title="Zapt: cole os links" --filename="$WORKD/links.txt" \
+        zenity_ui --text-info --editable --title="Zapt: cole os links" --filename="$WORKD/links.txt" \
             --width=680 --height=380 --ok-label="Continuar" --cancel-label="Cancelar" 2>/dev/null
         return $?
     fi
@@ -715,7 +728,7 @@ ui_checklist() {
             c1="${c1//$'\x1f'/|}"; c2="${c2//$'\x1f'/|}"
             args+=(TRUE "$id" "$c1" "$c2")
         done
-        zenity --list --checklist --title="$title" --text="$text" --width=840 --height=620 \
+        zenity_ui --list --checklist --title="$title" --text="$text" --width=840 --height=620 \
             --column="" --column=id --column="$h1" --column="$h2" --hide-column=2 --print-column=2 \
             --separator=$'\n' --ok-label="Continuar" --cancel-label="Voltar" "${args[@]}" 2>/dev/null
         return $?
@@ -746,7 +759,7 @@ ui_checklist() {
 ui_confirm() {
     local a def="${4:-s}" hint="[S/n]"
     if [ "$UI" = gui ]; then
-        zenity --question --no-markup --title="Zapt" --text="$1" \
+        zenity_ui --question --no-markup --title="Zapt" --text="$1" \
             --ok-label="${2:-OK}" --cancel-label="${3:-Cancelar}" --width=500 2>/dev/null
         return $?
     fi
@@ -763,7 +776,7 @@ ui_confirm() {
 # ui_text TÍTULO ARQUIVO   (mostra um texto longo)
 ui_text() {
     if [ "$UI" = gui ]; then
-        zenity --text-info --title="$1" --filename="$2" --width=780 --height=480 2>/dev/null
+        zenity_ui --text-info --title="$1" --filename="$2" --width=780 --height=480 2>/dev/null
     else
         printf '\n'; cat "$2" >&2; printf '\n'
         pause
@@ -772,7 +785,7 @@ ui_text() {
 
 ui_info() {
     if [ "$UI" = gui ]; then
-        zenity --info --no-markup --title="Zapt" --text="$1" --width=500 2>/dev/null
+        zenity_ui --info --no-markup --title="Zapt" --text="$1" --width=500 2>/dev/null
     else
         printf '\n%s\n\n' "$1" >&2
         pause
@@ -854,7 +867,7 @@ ui_fail() {
     if [ "$UI" = gui ]; then
         { printf '%s\n\n' "$2"; [ -s "$RUNLOG" ] && grep -av '^\[download\] *[0-9.]*% of' "$RUNLOG"; } >"$f"
         while true; do
-            out="$(zenity --text-info --title="$1" --filename="$f" --width=720 --height=420 \
+            out="$(zenity_ui --text-info --title="$1" --filename="$f" --width=720 --height=420 \
                 --ok-label="Fechar" --extra-button="Copiar relatório" 2>/dev/null)"
             [ "$out" = "Copiar relatório" ] || return 0
             report_copy "$1" "$2"
@@ -872,7 +885,7 @@ ui_pick_file() {
     dir="$(xdg-user-dir VIDEOS 2>/dev/null || true)"
     [ -d "$dir" ] || dir="$HOME"
     if [ "$UI" = gui ]; then
-        zenity --file-selection --title="Escolha o vídeo ou a música" --filename="$dir/" \
+        zenity_ui --file-selection --title="Escolha o vídeo ou a música" --filename="$dir/" \
             --file-filter="Vídeo e áudio | *.mp4 *.mkv *.webm *.mov *.avi *.m4v *.flv *.ts *.3gp *.mp3 *.m4a *.opus *.ogg *.flac *.wav *.aac *.wma" \
             --file-filter="Todos os arquivos | *" 2>/dev/null
         return $?
@@ -891,7 +904,7 @@ ui_pick_file() {
 ui_pick_dir() {
     local d
     if [ "$UI" = gui ]; then
-        zenity --file-selection --directory --title="$1" --filename="${2%/}/" 2>/dev/null
+        zenity_ui --file-selection --directory --title="$1" --filename="${2%/}/" 2>/dev/null
         return $?
     fi
     printf '\n%s\nArraste a pasta para cá (ou digite o caminho) e pressione Enter.\n' "$1" >&2
@@ -962,7 +975,7 @@ ui_run() {
             sleep 0.5
         done
         echo 100
-    ) | zenity --progress "${args[@]}" --auto-close --no-markup --title="Zapt" \
+    ) | zenity_ui --progress "${args[@]}" --auto-close --no-markup --title="Zapt" \
         --text="$text" --width=480 2>/dev/null
     rc=${PIPESTATUS[1]}
     rm -f "$WORKD/runtext"
@@ -3279,6 +3292,7 @@ Comment=Baixa músicas e vídeos e converte para compartilhar
 Comment[en]=Download music (MP3) and videos (MP4)
 Exec=zapt %U
 Icon=zapt
+StartupWMClass=zapt
 Terminal=false
 Categories=AudioVideo;Network;
 Actions=Musica;Video;Converter;Atualizar;
