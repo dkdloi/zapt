@@ -174,7 +174,7 @@ HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 export PATH="$HERE/usr/bin:$PATH"
 export LC_NUMERIC=C
 
-ZAPT_VERSION="2026.12.06.1"
+ZAPT_VERSION="2026.12.19"
 APP_SHARE="$HERE/usr/share/ytdlp-app"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/yt-dlp-appimage"
 USER_BIN="$DATA_DIR/yt-dlp"            # cópia do yt-dlp que o app atualiza
@@ -314,14 +314,39 @@ size_diff() {
         printf " (%s ≈ %s; diferença %s)", w, em, s }'
 }
 
-# record_size TIPO DESCRIÇÃO ESTIMADO REAL: anota no histórico (para ver o quanto a estimativa erra)
-record_size() {
-    local f="$DATA_DIR/estimativas.log"
-    is_pos "$3" && is_pos "$4" || return 0
+# Executa $@ (gravação de estado) com flock em $DATA_DIR/.estado.lock.
+# Se o flock não existir no sistema, roda direto, sem a trava.
+with_state_lock() {
     mkdir -p "$DATA_DIR" 2>/dev/null || return 0
+    if ! command -v flock >/dev/null 2>&1; then
+        "$@"
+        return $?
+    fi
+    (
+        flock -x 9 2>/dev/null || :
+        "$@"
+    ) 9>>"$DATA_DIR/.estado.lock"
+}
+
+# record_size TIPO DESCRIÇÃO ESTIMADO REAL: anota no histórico (para ver o quanto a estimativa erra)
+record_size_locked() {
+    local f="$DATA_DIR/estimativas.log" tmp
     printf '%s|%s|%s|%s|%s|%s\n' "$(date '+%Y-%m-%d %H:%M')" "$1" "${2//|//}" "${3%.*}" "${4%.*}" \
         "$(awk -v e="$3" -v r="$4" 'BEGIN { printf "%+.1f", (r - e) / e * 100 }')" >>"$f" 2>/dev/null || return 0
-    if [ "$(wc -l <"$f")" -gt 500 ]; then tail -n 400 "$f" >"$f.tmp" && mv -f "$f.tmp" "$f"; fi
+    if [ "$(wc -l <"$f" 2>/dev/null)" -gt 500 ]; then
+        tmp="$(mktemp "$DATA_DIR/.estimativas.XXXXXX" 2>/dev/null)" || return 0
+        if tail -n 400 "$f" >"$tmp" 2>/dev/null; then
+            mv -f "$tmp" "$f" 2>/dev/null || rm -f "$tmp"
+        else
+            rm -f "$tmp"
+        fi
+    fi
+    return 0
+}
+record_size() {
+    is_pos "$3" && is_pos "$4" || return 0
+    mkdir -p "$DATA_DIR" 2>/dev/null || return 0
+    with_state_lock record_size_locked "$@"
     return 0
 }
 
@@ -394,16 +419,31 @@ pref_get() {   # chave [valor se não existir]
     v="${v#*=}"
     printf '%s' "${v:-${2:-}}"
 }
+pref_set_locked() {   # chave valor (com a trava de estado já tomada)
+    local tmp
+    tmp="$(mktemp "$DATA_DIR/.prefs.XXXXXX" 2>/dev/null)" || return 0
+    if { grep -av "^$1=" "$PREFS_FILE" 2>/dev/null; printf '%s=%s\n' "$1" "${2//$'\n'/ }"; } >"$tmp" 2>/dev/null; then
+        mv -f "$tmp" "$PREFS_FILE" 2>/dev/null || rm -f "$tmp"
+    else
+        rm -f "$tmp"
+    fi
+    return 0
+}
 pref_set() {   # chave valor
     mkdir -p "$DATA_DIR" 2>/dev/null || return 0
-    { grep -av "^$1=" "$PREFS_FILE" 2>/dev/null; printf '%s=%s\n' "$1" "${2//$'\n'/ }"; } >"$PREFS_FILE.tmp" 2>/dev/null &&
-        mv -f "$PREFS_FILE.tmp" "$PREFS_FILE"
+    with_state_lock pref_set_locked "$@"
+    return 0
+}
+pref_del_prefix_locked() {   # prefixo (com a trava de estado já tomada)
+    local tmp
+    [ -f "$PREFS_FILE" ] || return 0
+    tmp="$(mktemp "$DATA_DIR/.prefs.XXXXXX" 2>/dev/null)" || return 0
+    grep -av "^$1" "$PREFS_FILE" >"$tmp" 2>/dev/null
+    mv -f "$tmp" "$PREFS_FILE" 2>/dev/null || rm -f "$tmp"
     return 0
 }
 pref_del_prefix() {   # apaga todas as chaves que começam com o prefixo
-    [ -f "$PREFS_FILE" ] || return 0
-    grep -av "^$1" "$PREFS_FILE" >"$PREFS_FILE.tmp" 2>/dev/null
-    mv -f "$PREFS_FILE.tmp" "$PREFS_FILE"
+    with_state_lock pref_del_prefix_locked "$@"
     return 0
 }
 pref_default() {   # nome (ex.: audio_fmt) -> valor que deve vir marcado (vazio = sem preferência)
@@ -1954,20 +1994,27 @@ QUEUE_FILE="$DATA_DIR/fila-pendente.sh"
 QMODE=""; RESUMED=0
 Q_MODE=""; Q_DEST=""; Q_LABEL=""; Q_YARGS=(); Q_URL=(); Q_TITLE=(); Q_GROUP=()
 
-queue_save_pending() {   # $1 = arquivo com os índices já baixados (um por linha); apaga se nada falta
-    local i keep=() tmp="$QUEUE_FILE.new"
+queue_save_pending_locked() {   # $1 = arquivo com os índices já baixados (um por linha); apaga se nada falta
+    local i keep=() tmp
     for i in "${QSEL[@]}"; do
         grep -qx "$i" "$1" 2>/dev/null || keep+=("$i")
     done
-    if [ "${#keep[@]}" -eq 0 ]; then rm -f "$QUEUE_FILE" "$tmp"; return 0; fi
-    mkdir -p "$DATA_DIR"
+    if [ "${#keep[@]}" -eq 0 ]; then rm -f "$QUEUE_FILE"; return 0; fi
+    tmp="$(mktemp "$DATA_DIR/.fila-pendente.XXXXXX" 2>/dev/null)" || return 0
     {
         printf 'Q_MODE=%q\nQ_DEST=%q\nQ_LABEL=%q\n' "$QMODE" "$DEST" "$SEL_LABEL"
         printf 'Q_YARGS=('; printf '%q ' "${YARGS[@]}"; printf ')\n'
         printf 'Q_URL=('; for i in "${keep[@]}"; do printf '%q ' "${ITEM_URL[$i]}"; done; printf ')\n'
         printf 'Q_TITLE=('; for i in "${keep[@]}"; do printf '%q ' "${ITEM_TITLE[$i]}"; done; printf ')\n'
         printf 'Q_GROUP=('; for i in "${keep[@]}"; do printf '%q ' "${ITEM_GROUP[$i]}"; done; printf ')\n'
-    } >"$tmp" && mv -f "$tmp" "$QUEUE_FILE"
+    } >"$tmp" 2>/dev/null
+    mv -f "$tmp" "$QUEUE_FILE" 2>/dev/null || rm -f "$tmp"
+    return 0
+}
+queue_save_pending() {
+    mkdir -p "$DATA_DIR" 2>/dev/null || return 0
+    with_state_lock queue_save_pending_locked "$@"
+    return 0
 }
 
 queue_job() {

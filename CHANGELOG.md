@@ -3,6 +3,13 @@
 O número da versão é a data (`ano.mês.dia`). O arquivo `VERSION` guarda a versão mais recente;
 o Zapt confere esse arquivo de vez em quando e avisa quando há uma nova.
 
+## 2026.12.19
+- **Várias janelas do Zapt ao mesmo tempo:** as preferências, o histórico de tamanhos e a fila de
+  downloads pendente agora são gravados com segurança quando você abre vários arquivos de uma vez
+  (por exemplo, "Abrir com" em vários arquivos no gerenciador de arquivos). Antes, uma janela podia
+  apagar a gravação da outra; agora nenhuma alteração se perde e os arquivos não ficam corrompidos.
+  Em sistemas sem a ferramenta `flock`, o app continua funcionando normalmente.
+
 ## 2026.12.06.1
 - **Gear Lever reconhece a origem sozinho:** o AppImage agora traz embutido o endereço de atualização do
   GitHub (`gh-releases-zsync|dkdloi|zapt|latest|Zapt-*-x86_64.AppImage.zsync`). Quem adiciona o AppImage
