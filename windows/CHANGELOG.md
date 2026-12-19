@@ -1,5 +1,11 @@
 # Windows
 
+## 2026.12.19
+- **Ícone do Zapt nas janelas:** a janela principal, a janela de progresso, a
+  barra de tarefas e o Alt+Tab agora mostram o ícone do Zapt; antes o Tkinter
+  usava o ícone padrão dele. O ícone vai embutido no executável, sem depender
+  de nenhum arquivo ao lado.
+
 ## 2026.12.13.1
 - Interface refeita no estilo WinUI (Windows 11): menu lateral no lugar das
   abas, cartões com borda, tipografia Segoe UI Variable, ícones do Segoe
