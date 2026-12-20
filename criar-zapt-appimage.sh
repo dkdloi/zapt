@@ -174,7 +174,7 @@ HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 export PATH="$HERE/usr/bin:$PATH"
 export LC_NUMERIC=C
 
-ZAPT_VERSION="2026.12.19.2"
+ZAPT_VERSION="2026.12.20"
 APP_SHARE="$HERE/usr/share/ytdlp-app"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/yt-dlp-appimage"
 USER_BIN="$DATA_DIR/yt-dlp"            # cópia do yt-dlp que o app atualiza
@@ -562,21 +562,40 @@ RUNLOG=""
 have_gui() {
     command -v zenity >/dev/null 2>&1 && { [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; }
 }
-# Todas as janelas do Zapt são do zenity. Sem estes argumentos o sistema vê uma janela
-# "zenity" (ícone genérico na barra de tarefas/Alt+Tab) em vez do Zapt. O --class/--name
-# casa com StartupWMClass=zapt dos atalhos; o --window-icon cobre quem abre o AppImage direto.
-# Usa a versão 128x128: o PNG de 256 passa do limite de um pedido X e o GTK/zenity falha
-# ao definir _NET_WM_ICON (em alguns ambientes a janela fica sem ícone nenhum).
+# Todas as janelas do Zapt são do zenity. O zenity 3 aceitava --class/--name e
+# --window-icon; o zenity 4 (GTK4) retirou --class/--name (sai com 255 "opção não
+# disponível" antes de abrir a janela), trocou --window-icon por --icon e, no Wayland
+# nativo, não deixa definir o ícone da janela. Então o nome do processo (argv[0]=zapt)
+# define WM_CLASS/app_id nas duas versões, as opções são detectadas uma vez, e no
+# Wayland com XWayland rodamos no X11 para o ícone valer mesmo sem atalho instalado.
+# O ícone é a versão 128x128: o PNG de 256 passa do limite de um pedido X e o GTK/zenity
+# falha ao definir _NET_WM_ICON (em alguns ambientes a janela fica sem ícone nenhum).
 if [ -f "$HERE/zapt-ui.png" ]; then
     ZAPT_UI_ICON="$HERE/zapt-ui.png"
 else
     ZAPT_UI_ICON="$HERE/zapt.png"
 fi
+ZAPT_ZENITY_CLASS=()
+if zenity --class=zapt --name=zapt --version >/dev/null 2>&1; then
+    ZAPT_ZENITY_CLASS=(--class=zapt --name=zapt)
+fi
+ZAPT_ZENITY_ICON_OPT="--window-icon"
+if zenity --icon=x --version >/dev/null 2>&1; then
+    ZAPT_ZENITY_ICON_OPT="--icon"
+fi
+ZAPT_ZENITY_X11=""
+if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -n "${DISPLAY:-}" ]; then
+    ZAPT_ZENITY_X11=1
+fi
 zenity_ui() {
+    local icon=()
     if [ -f "$ZAPT_UI_ICON" ]; then
-        zenity --class=zapt --name=zapt --window-icon="$ZAPT_UI_ICON" "$@"
+        icon=("$ZAPT_ZENITY_ICON_OPT=$ZAPT_UI_ICON")
+    fi
+    if [ -n "$ZAPT_ZENITY_X11" ]; then
+        ( GDK_BACKEND=x11 exec -a zapt zenity "${ZAPT_ZENITY_CLASS[@]}" "${icon[@]}" "$@" )
     else
-        zenity --class=zapt --name=zapt "$@"
+        ( exec -a zapt zenity "${ZAPT_ZENITY_CLASS[@]}" "${icon[@]}" "$@" )
     fi
 }
 have_tty() { [ -t 0 ] && [ -t 1 ]; }

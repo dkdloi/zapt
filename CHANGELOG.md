@@ -3,6 +3,15 @@
 O número da versão é a data (`ano.mês.dia`). O arquivo `VERSION` guarda a versão mais recente;
 o Zapt confere esse arquivo de vez em quando e avisa quando há uma nova.
 
+## 2026.12.20
+- **Volta a abrir com o zenity 4 (GTK4) e no Wayland:** o zenity 4.2, que vem em
+  atualizações recentes do sistema, retirou as opções `--class`/`--name` e recusava a
+  janela com "opção não disponível"; o app passava essas opções sempre e fechava na hora
+  em que era aberto. Agora o app detecta o que o zenity instalado aceita: no zenity 4 as
+  janelas continuam se identificando como `zapt` pelo nome do processo, o ícone vai por
+  `--icon` e, em sessões Wayland com XWayland, o zenity roda no X11 para o ícone aparecer
+  na barra de tarefas mesmo sem atalho instalado. No zenity 3 nada muda.
+
 ## 2026.12.19.2
 - **Ícone das janelas em 128x128:** a janela agora usa uma cópia 128x128 do ícone para o
   `zenity`. O PNG de 256 que o app já trazia estoura o limite de um pedido do servidor X; o
