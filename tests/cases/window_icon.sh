@@ -4,7 +4,7 @@
 cd "$(dirname "$0")/../.." || exit 1
 . tests/lib.sh
 
-zlines() { grep -a -v -e '^ERRO-OPCAO' -e '^SEM-REGRA' "$ZLOG"; }
+zlines() { grep -a -v -e '^ERRO-OPCAO' -e '^SEM-REGRA' -e '^GDK_BACKEND=' "$ZLOG"; }
 all_have() {   # termo -> 0 se houve chamadas e todas as do $ZLOG contem o termo
     local linhas
     linhas="$(zlines)"
@@ -31,6 +31,29 @@ check "janelas recebem --window-icon com zapt-ui.png" all_have "--window-icon=$T
 # 1b) O icone da janela e 128x128 (256 estoura o pedido X e o zenity nao define _NET_WM_ICON)
 dims="$(od -An -tu1 -j16 -N8 "$REPO/src/zapt-ui.png" | tr -s ' ' | sed 's/^ //')"
 check "src/zapt-ui.png e 128x128" test "$dims" = "0 0 0 128 0 0 0 128"
+
+# 1b) zenity 4 (GTK4) no Wayland com XWayland: --class/--name nao existem mais (sai 255 e o app
+# nem abre); tem de abrir sem eles, usando --icon e rodando o zenity no X11 para o icone valer.
+t_setup
+cp "$REPO/src/zapt.png" "$T/app/zapt.png"
+cp "$REPO/src/zapt-ui.png" "$T/app/zapt-ui.png"
+set_links "https://x.test/watch?v=m1"; zrule_basic
+RUN_ENV=(ZAPT_FAKE_ZENITY_V4=1 WAYLAND_DISPLAY=wayland-0 ZLOG_GDK=1)
+run_app --gui-musica
+check "zenity 4: janelas abrem sem --class" none_has "--class=zapt"
+check "zenity 4: janelas abrem sem --name" none_has "--name=zapt"
+check "zenity 4: janelas recebem --icon com zapt-ui.png" all_have "--icon=$T/app/zapt-ui.png"
+check "zenity 4: nao passa --window-icon (descontinuada)" none_has "--window-icon"
+check "Wayland com XWayland: zenity roda no X11 (GDK_BACKEND=x11)" grep -aq '^GDK_BACKEND=x11$' "$ZLOG"
+
+# 1c) Wayland sem XWayland (sem DISPLAY): nao forca X11, mas continua abrindo sem --class/--name
+t_setup
+cp "$REPO/src/zapt-ui.png" "$T/app/zapt-ui.png"
+set_links "https://x.test/watch?v=m1"; zrule_basic
+RUN_ENV=(ZAPT_FAKE_ZENITY_V4=1 WAYLAND_DISPLAY=wayland-0 DISPLAY= ZLOG_GDK=1)
+run_app --gui-musica
+check "zenity 4 sem XWayland: janelas recebem --icon com zapt-ui.png" all_have "--icon=$T/app/zapt-ui.png"
+check "sem DISPLAY nao forca GDK_BACKEND=x11" bash -c '! grep -aq "^GDK_BACKEND=x11$" "$1"' _ "$ZLOG"
 
 # 2) Sem o zapt-ui.png mas com zapt.png: usa o zapt.png como reserva
 t_setup
