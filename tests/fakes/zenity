@@ -16,6 +16,30 @@
 #   - checklist: tudo marcado.
 # Como o zenity de verdade (GOption), recusa argumento solto que comece com "-" e não seja opção conhecida
 # (ex.: um nome de arquivo "-video.mkv" passado como linha de lista).
+# ZAPT_FAKE_ZENITY_V4=1 imita o zenity 4.2.1 (GTK4): recusa --class/--name (código 255) e aceita --icon.
+ZAPT_FAKE_ZENITY_V4="${ZAPT_FAKE_ZENITY_V4:-0}"
+ver=0
+for a in "$@"; do
+    [ "$a" = --version ] && ver=1
+done
+if [ "$ver" = 1 ]; then
+    for a in "$@"; do
+        case "$a" in
+            --class=* | --name=*)
+                if [ "$ZAPT_FAKE_ZENITY_V4" = 1 ]; then
+                    echo "Esta opção não está disponível. Use --help para ver todas as opções disponíveis." >&2
+                    exit 255
+                fi ;;
+            --icon=*)
+                if [ "$ZAPT_FAKE_ZENITY_V4" != 1 ]; then
+                    echo "zenity: opção desconhecida: $a" >&2
+                    exit 1
+                fi ;;
+        esac
+    done
+    if [ "$ZAPT_FAKE_ZENITY_V4" = 1 ]; then echo "4.2.1"; else echo "3.44.2"; fi
+    exit 0
+fi
 mode=""; kind=""; editable=0; fname=""; pos=()
 for a in "$@"; do
     case "$a" in
@@ -30,6 +54,11 @@ for a in "$@"; do
         --text-info) mode="textinfo" ;;
         --editable) editable=1 ;;
         --filename=*) fname="${a#--filename=}" ;;
+        --class=* | --name=*)
+            if [ "$ZAPT_FAKE_ZENITY_V4" = 1 ]; then
+                echo "Esta opção não está disponível. Use --help para ver todas as opções disponíveis." >&2
+                exit 255
+            fi ;;
         --*) ;;
         -?*) { printf 'ERRO-OPCAO %q\n' "$a"; } >>"${ZLOG:-/dev/null}"
              echo "zenity: opção desconhecida: $a" >&2; exit 1 ;;
@@ -37,6 +66,7 @@ for a in "$@"; do
     esac
 done
 { printf '%s' "$mode:$kind"; printf ' %q' "$@"; echo; } >>"${ZLOG:-/dev/null}"
+[ -n "${ZLOG_GDK:-}" ] && printf 'GDK_BACKEND=%s\n' "${GDK_BACKEND:-}" >>"${ZLOG:-/dev/null}"
 
 all="$*"
 answer=""; have=0
