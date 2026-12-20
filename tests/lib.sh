@@ -10,6 +10,7 @@ t_setup() {   # cria um AppDir de teste isolado em $T (HOME, dados e fila de res
     t_cleanup
     T="$(mktemp -d)"
     trap 't_cleanup' EXIT
+    RUN_ENV=()   # cada caso comeca sem variaveis extras; quem precisa define depois de t_setup
     mkdir -p "$T/app/usr/bin" "$T/app/usr/share/ytdlp-app" "$T/stub" "$T/home" "$T/data/yt-dlp-appimage"
     cp "$REPO/src/AppRun" "$T/app/AppRun"; chmod +x "$T/app/AppRun"
     cp "$REPO"/src/*.jq "$T/app/usr/share/ytdlp-app/"
@@ -35,7 +36,7 @@ zcheck() { printf '%s\n' "$@" >"$ZCHECK"; }             # ids que o zenity falso
 set_links() { printf '%s\n' "$@" >"$ZTEXT"; }          # links "colados" na janela de links
 
 run_app() {   # roda o AppRun de teste sem terminal (força a interface de janelas); guarda saída em $T/out.log
-    ( cd "$T" && env HOME="$T/home" XDG_DATA_HOME="$T/data" DISPLAY=:99 PATH="$T/stub:$PATH" \
+    ( cd "$T" && env HOME="$T/home" XDG_DATA_HOME="$T/data" DISPLAY=:99 WAYLAND_DISPLAY= PATH="$T/stub:$PATH" \
         ZQ="$ZQ" ZLOG="$ZLOG" ZRULES="$ZRULES" ZTEXT="$ZTEXT" ZCHECK="$ZCHECK" ZPID="$ZPID" ZERRTXT="$ZERRTXT" \
         FAKE_LOG="$FAKE_LOG" FAKE_STATE="$FAKE_STATE" ZAPT_RETRY_PAUSE=0 "${RUN_ENV[@]}" \
         bash -c 'echo $$ >"$ZPID"; exec timeout 120 bash "$@"' _ "$T/app/AppRun" "$@" </dev/null >"$T/out.log" 2>&1 )
