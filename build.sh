@@ -28,6 +28,9 @@ T="$(mktemp)"
     printf '%s\n' "base64 -d > \"\$APPDIR/zapt.png\" <<'PNG_EOF'"
     base64 src/zapt.png
     printf '%s\n' "PNG_EOF"
+    printf '%s\n' "base64 -d > \"\$APPDIR/zapt-ui.png\" <<'PNG_UI_EOF'"
+    base64 src/zapt-ui.png
+    printf '%s\n' "PNG_UI_EOF"
     cat src/footer.sh
 } > "$T"
 bash -n "$T"; bash -n src/AppRun

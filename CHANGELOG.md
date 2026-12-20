@@ -3,6 +3,13 @@
 O número da versão é a data (`ano.mês.dia`). O arquivo `VERSION` guarda a versão mais recente;
 o Zapt confere esse arquivo de vez em quando e avisa quando há uma nova.
 
+## 2026.12.19.2
+- **Ícone das janelas em 128x128:** a janela agora usa uma cópia 128x128 do ícone para o
+  `zenity`. O PNG de 256 que o app já trazia estoura o limite de um pedido do servidor X; o
+  `zenity`/GTK não conseguia definir `_NET_WM_ICON` e em alguns ambientes a janela ficava sem
+  ícone na barra de tarefas e no Alt+Tab. A versão fixa só vale para builds novos (releases a
+  partir da 2026.12.19.2).
+
 ## 2026.12.19.1
 - **Ícone do Zapt nas janelas:** as janelas do app agora mostram o ícone do Zapt na barra
   de tarefas, no Alt+Tab e na barra de título (antes o sistema via as janelas como sendo do
