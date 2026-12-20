@@ -18,23 +18,35 @@ none_has() {   # termo -> 0 se houve chamadas e nenhuma contem o termo
     ! grep -aFq -- "$1" <<<"$linhas"
 }
 
-# 1) Com o zapt.png no AppDir: todas as janelas se identificam como Zapt e usam o icone
+# 1) Com o zapt-ui.png no AppDir: todas as janelas se identificam como Zapt e usam o icone 128
 t_setup
 cp "$REPO/src/zapt.png" "$T/app/zapt.png"
+cp "$REPO/src/zapt-ui.png" "$T/app/zapt-ui.png"
 set_links "https://x.test/watch?v=m1"; zrule_basic
 run_app --gui-musica
 check "janelas usam --class=zapt" all_have "--class=zapt"
 check "janelas usam --name=zapt" all_have "--name=zapt"
-check "janelas recebem --window-icon com zapt.png" all_have "--window-icon=$T/app/zapt.png"
+check "janelas recebem --window-icon com zapt-ui.png" all_have "--window-icon=$T/app/zapt-ui.png"
 
-# 2) Sem o zapt.png: continua se identificando como Zapt, sem passar um icone inexistente
+# 1b) O icone da janela e 128x128 (256 estoura o pedido X e o zenity nao define _NET_WM_ICON)
+dims="$(od -An -tu1 -j16 -N8 "$REPO/src/zapt-ui.png" | tr -s ' ' | sed 's/^ //')"
+check "src/zapt-ui.png e 128x128" test "$dims" = "0 0 0 128 0 0 0 128"
+
+# 2) Sem o zapt-ui.png mas com zapt.png: usa o zapt.png como reserva
+t_setup
+cp "$REPO/src/zapt.png" "$T/app/zapt.png"
+set_links "https://x.test/watch?v=m1"; zrule_basic
+run_app --gui-musica
+check "so com zapt.png usa ele como icone" all_have "--window-icon=$T/app/zapt.png"
+
+# 3) Sem nenhum icone: continua se identificando como Zapt, sem passar um icone inexistente
 t_setup
 set_links "https://x.test/watch?v=m1"; zrule_basic
 run_app --gui-musica
-check "sem zapt.png as janelas ainda usam --class=zapt" all_have "--class=zapt"
-check "sem zapt.png nao passa --window-icon" none_has "--window-icon"
+check "sem icone as janelas ainda usam --class=zapt" all_have "--class=zapt"
+check "sem icone nao passa --window-icon" none_has "--window-icon"
 
-# 3) Atalhos (.desktop) declaram a classe da janela para o sistema casar o icone
+# 4) Atalhos (.desktop) declaram a classe da janela para o sistema casar o icone
 t_setup
 RUN_ENV=(APPIMAGE=/opt/zapt/zapt.AppImage)
 run_app --instalar-atalho
