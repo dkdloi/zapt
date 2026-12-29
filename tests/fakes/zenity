@@ -67,6 +67,16 @@ for a in "$@"; do
 done
 { printf '%s' "$mode:$kind"; printf ' %q' "$@"; echo; } >>"${ZLOG:-/dev/null}"
 [ -n "${ZLOG_GDK:-}" ] && printf 'GDK_BACKEND=%s\n' "${GDK_BACKEND:-}" >>"${ZLOG:-/dev/null}"
+if [ -n "${ZLOG_THEME:-}" ]; then
+    printf 'XDG_CONFIG_HOME=%s\n' "${XDG_CONFIG_HOME:-}" >>"${ZLOG:-/dev/null}"
+    if [ -n "${XDG_CONFIG_HOME:-}" ] && [ -s "$XDG_CONFIG_HOME/gtk-4.0/gtk.css" ] && [ -s "$XDG_CONFIG_HOME/gtk-3.0/gtk.css" ]; then
+        printf 'TEMA-CSS=1\n' >>"${ZLOG:-/dev/null}"
+        cp "$XDG_CONFIG_HOME/gtk-4.0/gtk.css" "$ZLOG_THEME" 2>/dev/null || true
+        cp "$XDG_CONFIG_HOME/gtk-3.0/gtk.css" "$ZLOG_THEME.3" 2>/dev/null || true
+    else
+        printf 'TEMA-CSS=0\n' >>"${ZLOG:-/dev/null}"
+    fi
+fi
 
 all="$*"
 answer=""; have=0
