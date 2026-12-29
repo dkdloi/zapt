@@ -4,7 +4,7 @@ HERE="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")"
 export PATH="$HERE/usr/bin:$PATH"
 export LC_NUMERIC=C
 
-ZAPT_VERSION="2026.12.20"
+ZAPT_VERSION="2026.12.28"
 APP_SHARE="$HERE/usr/share/ytdlp-app"
 DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/yt-dlp-appimage"
 USER_BIN="$DATA_DIR/yt-dlp"            # cópia do yt-dlp que o app atualiza
@@ -75,10 +75,17 @@ about_text() {
 # Utilidades
 # ---------------------------------------------------------------------------
 WORKD=""
+ZAPT_UI_DIR=""   # config temporária (só com o CSS do tema) passada ao zenity
+ZAPT_UI_OWNER=""
+cleanup_tmp() {
+    [ -n "$WORKD" ] && rm -rf "$WORKD"
+    [ -n "$ZAPT_UI_DIR" ] && rm -rf "$ZAPT_UI_DIR"
+    return 0
+}
 mkwork() {
     [ -n "$WORKD" ] && return 0
     WORKD="$(mktemp -d)"
-    trap 'rm -rf "$WORKD"' EXIT
+    trap cleanup_tmp EXIT
 }
 
 kill_tree() {
@@ -417,16 +424,1107 @@ ZAPT_ZENITY_X11=""
 if [ -n "${WAYLAND_DISPLAY:-}" ] && [ -n "${DISPLAY:-}" ]; then
     ZAPT_ZENITY_X11=1
 fi
+
+# ---------------------------------------------------------------------------
+# Tema visual das janelas: CSS do GTK parecido com o WinUI/Fluent Design.
+# Segue o tema claro/escuro e a cor de destaque do sistema (portal e gsettings);
+# se não descobrir, usa o claro e o azul padrão do Windows. O CSS fica numa
+# pasta temporária usada só pelo zenity (XDG_CONFIG_HOME), sem mexer no
+# ~/.config do usuário. Se algo falhar, o zenity abre com a aparência normal.
+# ZAPT_UI_DARK=1|0 e ZAPT_UI_ACCENT=#rrggbb são só para os testes.
+# ---------------------------------------------------------------------------
+ZAPT_UI_READY=""
+
+zapt_hex_ok() {
+    case "${1:-}" in
+        '#'[0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F][0-9a-fA-F]) return 0 ;;
+        *) return 1 ;;
+    esac
+}
+
+zapt_timeout() {
+    if command -v timeout >/dev/null 2>&1; then
+        timeout 2 "$@"
+    else
+        "$@"
+    fi
+}
+
+zapt_color_blend() {   # cor1 cor2 0..1 -> #rrggbb (mesma conta do tema do Windows)
+    awk -v a="$1" -v b="$2" -v t="${3:-0}" '
+        function hex(s, i,   k, c, v) {
+            v = 0
+            for (k = 0; k < 2; k++) {
+                c = tolower(substr(s, i + k, 1))
+                v = v * 16 + index("0123456789abcdef", c) - 1
+            }
+            return v
+        }
+        BEGIN {
+            t = t + 0
+            if (t < 0) t = 0
+            if (t > 1) t = 1
+            r = hex(a, 2) + (hex(b, 2) - hex(a, 2)) * t
+            g = hex(a, 4) + (hex(b, 4) - hex(a, 4)) * t
+            bl = hex(a, 6) + (hex(b, 6) - hex(a, 6)) * t
+            printf "#%02x%02x%02x\n", int(r + 0.5), int(g + 0.5), int(bl + 0.5)
+        }'
+}
+
+zapt_color_text() {   # fundo -> preto ou branco, o que fica legível (YIQ)
+    awk -v c="$1" '
+        function hex(s, i,   k, x, v) {
+            v = 0
+            for (k = 0; k < 2; k++) {
+                x = tolower(substr(s, i + k, 1))
+                v = v * 16 + index("0123456789abcdef", x) - 1
+            }
+            return v
+        }
+        BEGIN {
+            r = hex(c, 2); g = hex(c, 4); b = hex(c, 6)
+            y = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+            print (y >= 0.55 ? "#000000" : "#ffffff")
+        }'
+}
+
+zapt_accent_hex() {   # nome do GNOME ou #rrggbb -> #rrggbb
+    local v="${1,,}"
+    if zapt_hex_ok "$v"; then
+        printf '%s' "$v"
+        return 0
+    fi
+    case "$v" in
+        blue)   printf '%s' "#3584e4" ;;
+        teal)   printf '%s' "#2190a4" ;;
+        green)  printf '%s' "#3a944a" ;;
+        yellow) printf '%s' "#c88800" ;;
+        orange) printf '%s' "#ed5b00" ;;
+        red)    printf '%s' "#e62d42" ;;
+        pink)   printf '%s' "#d56199" ;;
+        purple) printf '%s' "#9141ac" ;;
+        slate)  printf '%s' "#6f8396" ;;
+        brown)  printf '%s' "#b39169" ;;
+        *) return 1 ;;
+    esac
+}
+
+zapt_portal_read() {   # chave do portal -> saída do gdbus
+    command -v gdbus >/dev/null 2>&1 || return 1
+    zapt_timeout gdbus call --session \
+        --dest org.freedesktop.portal.Desktop \
+        --object-path /org/freedesktop/portal/desktop \
+        --method org.freedesktop.portal.Settings.Read \
+        org.freedesktop.appearance "$1" 2>/dev/null
+}
+
+zapt_portal_scheme() {   # dark | light (vazio se o portal não souber)
+    local raw
+    raw="$(zapt_portal_read color-scheme)" || return 1
+    [[ "$raw" =~ uint32[[:space:]]+([0-9]+) ]] || return 1
+    case "${BASH_REMATCH[1]}" in
+        1) printf '%s' dark ;;
+        2) printf '%s' light ;;
+        *) return 1 ;;
+    esac
+}
+
+zapt_portal_accent() {   # cor de destaque do portal -> #rrggbb
+    local raw vals r g b out
+    raw="$(zapt_portal_read accent-color)" || return 1
+    vals="$(printf '%s\n' "$raw" | grep -oE '[0-9]+(\.[0-9]+)?' | head -n3 | tr '\n' ' ')"
+    read -r r g b _ <<<"$vals" || return 1
+    [ -n "$r" ] && [ -n "$g" ] && [ -n "$b" ] || return 1
+    out="$(awk -v r="$r" -v g="$g" -v b="$b" 'BEGIN {
+        r += 0; g += 0; b += 0
+        if (r < 0 || r > 1 || g < 0 || g > 1 || b < 0 || b > 1) exit 1
+        printf "#%02x%02x%02x\n", int(r * 255 + 0.5), int(g * 255 + 0.5), int(b * 255 + 0.5)
+    }')" || return 1
+    printf '%s' "$out"
+}
+
+zapt_gsettings_get() {   # chave da interface -> valor sem aspas
+    local raw
+    command -v gsettings >/dev/null 2>&1 || return 1
+    raw="$(zapt_timeout gsettings get org.gnome.desktop.interface "$1" 2>/dev/null)" || return 1
+    printf '%s' "$raw" | tr -d "'\""
+}
+
+zapt_is_dark() {
+    local scheme gtktheme
+    case "${ZAPT_UI_DARK:-}" in
+        1 | true | yes | dark) return 0 ;;
+        0 | false | no | light) return 1 ;;
+    esac
+    scheme="$(zapt_portal_scheme 2>/dev/null)" || scheme=""
+    if [ -z "$scheme" ]; then
+        scheme="$(zapt_gsettings_get color-scheme 2>/dev/null)" || scheme=""
+    fi
+    case "$scheme" in
+        dark | prefer-dark) return 0 ;;
+        light | prefer-light) return 1 ;;
+    esac
+    gtktheme="$(zapt_gsettings_get gtk-theme 2>/dev/null)" || gtktheme=""
+    case "$gtktheme" in
+        *-dark | *:dark) return 0 ;;
+    esac
+    return 1
+}
+
+zapt_detect_accent() {
+    local raw name hex
+    if [ -n "${ZAPT_UI_ACCENT:-}" ]; then
+        zapt_accent_hex "$ZAPT_UI_ACCENT" && return 0
+    fi
+    raw="$(zapt_portal_accent 2>/dev/null)" || raw=""
+    if [ -n "$raw" ]; then
+        printf '%s' "$raw"
+        return 0
+    fi
+    name="$(zapt_gsettings_get accent-color 2>/dev/null)" || name=""
+    if [ -n "$name" ] && hex="$(zapt_accent_hex "$name")"; then
+        printf '%s' "$hex"
+        return 0
+    fi
+    return 1
+}
+
+# Mantém no XDG_CONFIG_HOME temporário os outros arquivos do usuário (bookmarks
+# do seletor de arquivos, dconf, settings.ini...), menos o CSS do GTK.
+zapt_link_config() {
+    local dst="$1" src="${XDG_CONFIG_HOME:-$HOME/.config}" item name base
+    [ -d "$src" ] || return 0
+    for item in "$src"/*; do
+        [ -e "$item" ] || continue
+        name="${item##*/}"
+        case "$name" in gtk-3.0 | gtk-4.0) continue ;; esac
+        ln -s "$item" "$dst/$name" 2>/dev/null || true
+    done
+    for item in "$src"/gtk-3.0/* "$src"/gtk-4.0/*; do
+        [ -e "$item" ] || continue
+        base="${item##*/}"
+        name="${item%/*}"
+        name="${name##*/}"
+        case "$base" in gtk.css | gtk-dark.css) continue ;; esac
+        ln -s "$item" "$dst/$name/$base" 2>/dev/null || true
+    done
+    return 0
+}
+
+ui_write_gtk4_css() {
+cat <<ZAPT_CSS4
+/* Zapt: tema WinUI/Fluent para o zenity (GTK4/libadwaita). Gerado automaticamente. */
+@define-color accent_bg_color ${P_ACCENT};
+@define-color accent_fg_color ${P_ACCENT_TEXT};
+@define-color accent_color ${P_ACCENT};
+@define-color window_bg_color ${P_BG};
+@define-color window_fg_color ${P_TEXT};
+@define-color view_bg_color ${P_FIELD};
+@define-color view_fg_color ${P_TEXT};
+@define-color headerbar_bg_color ${P_BG};
+@define-color headerbar_fg_color ${P_TEXT};
+@define-color headerbar_backdrop_color ${P_BG};
+@define-color headerbar_border_color ${P_BORDER};
+@define-color card_bg_color ${P_CARD};
+@define-color card_fg_color ${P_TEXT};
+@define-color dialog_bg_color ${P_BG};
+@define-color dialog_fg_color ${P_TEXT};
+@define-color popover_bg_color ${P_CARD};
+@define-color popover_fg_color ${P_TEXT};
+@define-color sidebar_bg_color ${P_BG};
+@define-color sidebar_fg_color ${P_TEXT};
+@define-color sidebar_backdrop_color ${P_BG};
+@define-color sidebar_border_color ${P_BORDER};
+@define-color borders ${P_BORDER};
+
+:root {
+    --accent-bg-color: ${P_ACCENT};
+    --accent-fg-color: ${P_ACCENT_TEXT};
+    --accent-color: ${P_ACCENT};
+    --window-bg-color: ${P_BG};
+    --window-fg-color: ${P_TEXT};
+    --view-bg-color: ${P_FIELD};
+    --view-fg-color: ${P_TEXT};
+    --headerbar-bg-color: ${P_BG};
+    --headerbar-fg-color: ${P_TEXT};
+    --headerbar-backdrop-color: ${P_BG};
+    --headerbar-border-color: ${P_BORDER};
+    --card-bg-color: ${P_CARD};
+    --card-fg-color: ${P_TEXT};
+    --dialog-bg-color: ${P_BG};
+    --dialog-fg-color: ${P_TEXT};
+    --popover-bg-color: ${P_CARD};
+    --popover-fg-color: ${P_TEXT};
+    --sidebar-bg-color: ${P_BG};
+    --sidebar-fg-color: ${P_TEXT};
+    --sidebar-backdrop-color: ${P_BG};
+    --sidebar-border-color: ${P_BORDER};
+}
+
+window,
+window.background,
+.background {
+    background-color: ${P_BG};
+    color: ${P_TEXT};
+    font-family: ${P_FONT_TEXT};
+}
+window.messagedialog {
+    background-color: ${P_BG};
+    color: ${P_TEXT};
+    border-radius: 8px;
+}
+window.messagedialog.csd:not(.solid-csd) {
+    border-radius: 8px;
+}
+window.messagedialog .message-area {
+    padding-top: 24px;
+    padding-bottom: 8px;
+    border-spacing: 10px;
+}
+window.messagedialog .message-area.has-heading.has-body {
+    border-spacing: 8px;
+}
+window.messagedialog .message-area > .heading-bin,
+window.messagedialog .message-area > .body,
+window.messagedialog .message-area > .child {
+    padding-left: 24px;
+    padding-right: 24px;
+}
+window.messagedialog .message-area.has-heading.has-body > .child {
+    margin-top: 8px;
+}
+window.messagedialog .response-area {
+    padding: 12px 24px 20px 24px;
+    border-spacing: 8px;
+}
+window.messagedialog .response-area > button {
+    min-height: 22px;
+    min-width: 80px;
+    padding: 5px 16px;
+    border-radius: 4px;
+}
+.title-1, .title-2, .title-3, .title-4 {
+    font-family: ${P_FONT_DISPLAY};
+    font-weight: 600;
+    color: ${P_TEXT};
+}
+window.messagedialog .heading-bin .title-2,
+window.messagedialog .heading-bin .title-4 {
+    font-size: 15pt;
+}
+label.body {
+    font-size: 10.5pt;
+    color: ${P_TEXT};
+}
+window.messagedialog .child label {
+    color: ${P_TEXT};
+}
+
+/* Botões: padrão claro com borda, principal na cor de destaque */
+button {
+    min-height: 22px;
+    padding: 5px 16px;
+    border-radius: 4px;
+    border: 1px solid ${P_CONTROL_BORDER};
+    background-color: ${P_CONTROL};
+    background-image: none;
+    color: ${P_TEXT};
+    box-shadow: none;
+    text-shadow: none;
+    font-weight: 500;
+    -gtk-icon-size: 16px;
+}
+button:hover {
+    background-color: ${P_CONTROL_HOVER};
+    border-color: ${P_CONTROL_BORDER_HOVER};
+}
+button:active,
+button:checked,
+button.keyboard-activating {
+    background-color: ${P_CONTROL_PRESSED};
+}
+button:focus-visible {
+    outline: 2px solid ${P_ACCENT};
+    outline-offset: 1px;
+}
+button:disabled {
+    background-color: ${P_CONTROL};
+    color: ${P_DISABLED};
+    border-color: ${P_BORDER};
+}
+button.default,
+button.suggested-action {
+    background-color: ${P_ACCENT};
+    border-color: ${P_ACCENT};
+    color: ${P_ACCENT_TEXT};
+    font-weight: 600;
+}
+button.default:hover,
+button.suggested-action:hover {
+    background-color: ${P_ACCENT_HOVER};
+    border-color: ${P_ACCENT_HOVER};
+    color: ${P_ACCENT_TEXT};
+}
+button.default:active,
+button.suggested-action:active,
+button.default:checked,
+button.suggested-action:checked {
+    background-color: ${P_ACCENT_PRESSED};
+    border-color: ${P_ACCENT_PRESSED};
+    color: ${P_ACCENT_TEXT};
+}
+button.default:disabled,
+button.suggested-action:disabled {
+    background-color: ${P_CONTROL};
+    border-color: ${P_BORDER};
+    color: ${P_DISABLED};
+}
+button.destructive-action {
+    background-color: #c42b1c;
+    border-color: #c42b1c;
+    color: #ffffff;
+}
+button.destructive-action:hover {
+    background-color: #d13438;
+    border-color: #d13438;
+}
+button.flat,
+button.image-button:not(.text-button) {
+    background-color: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+button.flat:hover,
+button.image-button:not(.text-button):hover {
+    background-color: ${P_NAV_HOVER};
+    border-color: transparent;
+}
+button.flat:active,
+button.image-button:not(.text-button):active {
+    background-color: ${P_NAV_SELECTED};
+}
+windowcontrols > button {
+    min-width: 24px;
+    min-height: 24px;
+    padding: 4px;
+    border-radius: 0;
+    border-color: transparent;
+    background-color: transparent;
+}
+windowcontrols > button:hover {
+    background-color: ${P_NAV_HOVER};
+}
+windowcontrols > button.close:hover {
+    background-color: #c42b1c;
+    color: #ffffff;
+}
+
+/* Campos de texto */
+entry {
+    min-height: 28px;
+    padding: 4px 10px;
+    border-radius: 4px;
+    border: 1px solid ${P_CONTROL_BORDER};
+    background-color: ${P_FIELD};
+    background-image: none;
+    color: ${P_TEXT};
+    box-shadow: none;
+    caret-color: ${P_TEXT};
+    transition: border-color 120ms ease, box-shadow 120ms ease;
+}
+entry > text {
+    background-color: transparent;
+    color: inherit;
+}
+entry > text > placeholder {
+    color: ${P_DISABLED};
+}
+entry:hover {
+    border-color: ${P_CONTROL_BORDER_HOVER};
+}
+entry:focus,
+entry:focus-within {
+    border-color: ${P_ACCENT};
+    box-shadow: inset 0 -2px 0 ${P_ACCENT};
+    outline: none;
+}
+entry:disabled {
+    background-color: ${P_CONTROL};
+    color: ${P_DISABLED};
+    border-color: ${P_BORDER};
+}
+selection {
+    background-color: ${P_SELECTION};
+    color: ${P_SELECTION_TEXT};
+}
+textview {
+    background-color: ${P_FIELD};
+    color: ${P_TEXT};
+    border: 1px solid ${P_BORDER};
+    border-radius: 4px;
+}
+textview.view {
+    padding: 8px;
+}
+textview > text {
+    background-color: ${P_FIELD};
+    color: ${P_TEXT};
+}
+textview > text > selection {
+    background-color: ${P_SELECTION};
+    color: ${P_SELECTION_TEXT};
+}
+
+/* Listas, escolhas e marcações */
+columnview,
+columnview.view {
+    background-color: ${P_FIELD};
+    color: ${P_TEXT};
+    border: 1px solid ${P_BORDER};
+    border-radius: 4px;
+}
+columnview > listview,
+listview,
+list {
+    background-color: ${P_FIELD};
+    color: ${P_TEXT};
+}
+columnview > header {
+    background-color: ${P_BG};
+    border-bottom: 1px solid ${P_BORDER};
+}
+columnview > header > button {
+    min-height: 0;
+    min-width: 0;
+    padding: 6px 8px;
+    border: none;
+    border-radius: 0;
+    border-bottom: 1px solid ${P_BORDER};
+    background-color: ${P_BG};
+    color: ${P_SECONDARY};
+    font-size: 9pt;
+    font-weight: 600;
+    box-shadow: none;
+}
+columnview > header > button:hover {
+    background-color: ${P_NAV_HOVER};
+    color: ${P_TEXT};
+}
+columnview > header > button > box {
+    color: inherit;
+    font-weight: 600;
+}
+columnview > listview > row {
+    padding: 0;
+    background-color: transparent;
+}
+columnview > listview > row > cell {
+    padding: 6px 8px;
+    min-height: 22px;
+}
+columnview > listview > row:hover {
+    background-color: ${P_NAV_HOVER};
+}
+columnview > listview > row:selected {
+    background-color: ${P_SELECTION};
+    color: ${P_SELECTION_TEXT};
+}
+columnview > listview > row:selected label,
+columnview > listview > row:selected cell {
+    color: ${P_SELECTION_TEXT};
+}
+listview > row:selected {
+    background-color: ${P_SELECTION};
+    color: ${P_SELECTION_TEXT};
+}
+checkbutton {
+    padding: 2px;
+    border-radius: 4px;
+    border-spacing: 6px;
+}
+checkbutton > check,
+checkbutton > radio,
+check,
+radio {
+    min-width: 16px;
+    min-height: 16px;
+    border: 1px solid ${P_CONTROL_BORDER};
+    background-color: ${P_FIELD};
+    background-image: none;
+    box-shadow: none;
+    color: ${P_ACCENT_TEXT};
+    -gtk-icon-size: 12px;
+}
+checkbutton > check,
+check {
+    border-radius: 3px;
+}
+checkbutton > radio,
+radio {
+    border-radius: 999px;
+}
+checkbutton > check:checked,
+checkbutton > check:indeterminate,
+checkbutton > radio:checked,
+check:checked,
+radio:checked {
+    background-color: ${P_ACCENT};
+    border-color: ${P_ACCENT};
+    color: ${P_ACCENT_TEXT};
+}
+
+/* Barra de progresso e rolagem */
+progressbar {
+    color: ${P_SECONDARY};
+    font-size: 9pt;
+}
+progressbar.horizontal > trough {
+    min-height: 6px;
+    border: none;
+    border-radius: 3px;
+    background-color: ${P_TROUGH};
+    box-shadow: none;
+}
+progressbar > trough > progress {
+    min-height: 6px;
+    border-radius: 3px;
+    background-color: ${P_ACCENT};
+    box-shadow: none;
+}
+progressbar > text {
+    color: ${P_SECONDARY};
+}
+scrollbar {
+    background-color: transparent;
+    border: none;
+}
+scrollbar > range > trough {
+    background-color: transparent;
+    border: none;
+}
+scrollbar > range > trough > slider {
+    min-width: 6px;
+    min-height: 6px;
+    margin: 2px;
+    border: none;
+    border-radius: 999px;
+    background-color: ${P_CONTROL_BORDER};
+    box-shadow: none;
+}
+scrollbar > range > trough > slider:hover {
+    background-color: ${P_SECONDARY};
+}
+scrollbar > range > trough > slider:active {
+    background-color: ${P_ACCENT};
+}
+scrollbar.vertical > range > trough > slider {
+    min-width: 6px;
+    min-height: 32px;
+}
+scrollbar.horizontal > range > trough > slider {
+    min-width: 32px;
+    min-height: 6px;
+}
+
+/* Barra de busca, menus e seletor de arquivos */
+searchbar > revealer > box {
+    background-color: ${P_BG};
+    border-bottom: 1px solid ${P_BORDER};
+    padding: 6px;
+}
+popover > contents {
+    background-color: ${P_CARD};
+    color: ${P_TEXT};
+    border: 1px solid ${P_BORDER};
+    border-radius: 6px;
+}
+popover modelbutton:hover,
+popover row:hover {
+    background-color: ${P_NAV_HOVER};
+}
+popover modelbutton:selected,
+popover row:selected {
+    background-color: ${P_SELECTION};
+    color: ${P_SELECTION_TEXT};
+}
+headerbar,
+.titlebar,
+headerbar:backdrop,
+.titlebar:backdrop {
+    background-color: ${P_BG};
+    color: ${P_TEXT};
+    border-bottom: 1px solid ${P_BORDER};
+    box-shadow: none;
+    min-height: 36px;
+}
+filechooser {
+    background-color: ${P_BG};
+    color: ${P_TEXT};
+}
+placessidebar {
+    background-color: ${P_BG};
+    color: ${P_TEXT};
+    border-right: 1px solid ${P_BORDER};
+}
+placessidebar > viewport > list {
+    background-color: transparent;
+}
+placessidebar row {
+    padding: 4px 8px;
+    min-height: 28px;
+    border-radius: 4px;
+}
+placessidebar row:hover {
+    background-color: ${P_NAV_HOVER};
+}
+placessidebar row:selected {
+    background-color: ${P_SELECTION};
+    color: ${P_SELECTION_TEXT};
+}
+placessidebar row:selected label,
+placessidebar row:selected image {
+    color: ${P_SELECTION_TEXT};
+}
+pathbar > button {
+    min-height: 0;
+    padding: 4px 8px;
+    border-color: transparent;
+    background-color: transparent;
+}
+pathbar > button:hover {
+    background-color: ${P_NAV_HOVER};
+}
+filechooser columnview > listview > row > cell {
+    padding: 4px 6px;
+    min-height: 22px;
+}
+filechooser actionbar > revealer > box {
+    background-color: ${P_BG};
+    border-top: 1px solid ${P_BORDER};
+    padding: 8px 12px;
+}
+tooltip {
+    background-color: ${P_CARD};
+    color: ${P_TEXT};
+    border: 1px solid ${P_BORDER};
+}
+ZAPT_CSS4
+}
+
+ui_write_gtk3_css() {
+cat <<ZAPT_CSS3
+/* Zapt: tema WinUI/Fluent para o zenity (GTK3). Gerado automaticamente. */
+@define-color theme_bg_color ${P_BG};
+@define-color theme_fg_color ${P_TEXT};
+@define-color theme_base_color ${P_FIELD};
+@define-color theme_text_color ${P_TEXT};
+@define-color theme_selected_bg_color ${P_ACCENT};
+@define-color theme_selected_fg_color ${P_ACCENT_TEXT};
+@define-color insensitive_bg_color ${P_CONTROL};
+@define-color insensitive_fg_color ${P_DISABLED};
+@define-color borders ${P_BORDER};
+@define-color unfocused_borders ${P_BORDER};
+
+window,
+dialog,
+.background,
+.dialog-vbox {
+    background-color: ${P_BG};
+    background-image: none;
+    color: ${P_TEXT};
+    font-family: ${P_FONT_TEXT};
+}
+.titlebar,
+headerbar,
+.titlebar:backdrop,
+headerbar:backdrop {
+    background-color: ${P_BG};
+    background-image: none;
+    color: ${P_TEXT};
+    border-bottom: 1px solid ${P_BORDER};
+    box-shadow: none;
+    min-height: 32px;
+}
+.dialog-action-area {
+    background-color: ${P_BG};
+    border-top: 1px solid ${P_BORDER};
+    padding: 8px 12px;
+}
+label {
+    color: ${P_TEXT};
+}
+.dim-label {
+    color: ${P_SECONDARY};
+}
+
+button {
+    min-height: 22px;
+    padding: 5px 16px;
+    border-radius: 4px;
+    border: 1px solid ${P_CONTROL_BORDER};
+    background-color: ${P_CONTROL};
+    background-image: none;
+    color: ${P_TEXT};
+    box-shadow: none;
+    text-shadow: none;
+    -gtk-icon-shadow: none;
+    font-weight: 500;
+    outline-color: ${P_ACCENT};
+}
+button:hover {
+    background-color: ${P_CONTROL_HOVER};
+    border-color: ${P_CONTROL_BORDER_HOVER};
+}
+button:active,
+button:checked {
+    background-color: ${P_CONTROL_PRESSED};
+    background-image: none;
+    box-shadow: none;
+}
+button:focus {
+    border-color: ${P_ACCENT};
+}
+button:disabled {
+    background-color: ${P_CONTROL};
+    background-image: none;
+    color: ${P_DISABLED};
+    border-color: ${P_BORDER};
+}
+button.default,
+button.suggested-action {
+    background-color: ${P_ACCENT};
+    background-image: none;
+    border-color: ${P_ACCENT};
+    color: ${P_ACCENT_TEXT};
+    font-weight: 600;
+}
+button.default:hover,
+button.suggested-action:hover {
+    background-color: ${P_ACCENT_HOVER};
+    border-color: ${P_ACCENT_HOVER};
+    color: ${P_ACCENT_TEXT};
+}
+button.default:active,
+button.suggested-action:active {
+    background-color: ${P_ACCENT_PRESSED};
+    border-color: ${P_ACCENT_PRESSED};
+    color: ${P_ACCENT_TEXT};
+}
+button.default:disabled,
+button.suggested-action:disabled {
+    background-color: ${P_CONTROL};
+    border-color: ${P_BORDER};
+    color: ${P_DISABLED};
+}
+button.destructive-action {
+    background-color: #c42b1c;
+    border-color: #c42b1c;
+    color: #ffffff;
+}
+button.flat,
+button.link {
+    background-color: transparent;
+    border-color: transparent;
+    box-shadow: none;
+}
+button.flat:hover,
+button.link:hover {
+    background-color: ${P_NAV_HOVER};
+}
+
+entry {
+    min-height: 26px;
+    padding: 4px 10px;
+    border-radius: 4px;
+    border: 1px solid ${P_CONTROL_BORDER};
+    background-color: ${P_FIELD};
+    background-image: none;
+    color: ${P_TEXT};
+    box-shadow: none;
+    caret-color: ${P_TEXT};
+}
+entry:focus {
+    border-color: ${P_ACCENT};
+    box-shadow: inset 0 -2px ${P_ACCENT};
+}
+entry:disabled {
+    background-color: ${P_CONTROL};
+    color: ${P_DISABLED};
+    border-color: ${P_BORDER};
+}
+entry selection {
+    background-color: ${P_SELECTION};
+    color: ${P_SELECTION_TEXT};
+}
+textview {
+    background-color: ${P_FIELD};
+    background-image: none;
+    color: ${P_TEXT};
+    border: 1px solid ${P_BORDER};
+    border-radius: 4px;
+}
+textview text {
+    background-color: ${P_FIELD};
+    background-image: none;
+    color: ${P_TEXT};
+}
+textview text selection {
+    background-color: ${P_SELECTION};
+    color: ${P_SELECTION_TEXT};
+}
+textview border {
+    background-color: ${P_FIELD};
+}
+
+scrolledwindow {
+    border-color: ${P_BORDER};
+}
+treeview.view {
+    background-color: ${P_FIELD};
+    background-image: none;
+    color: ${P_TEXT};
+    border-color: ${P_BORDER};
+}
+treeview.view:selected,
+treeview.view:selected:focus {
+    background-color: ${P_SELECTION};
+    background-image: none;
+    color: ${P_SELECTION_TEXT};
+}
+treeview.view header button {
+    min-height: 0;
+    padding: 6px 8px;
+    border: none;
+    border-bottom: 1px solid ${P_BORDER};
+    border-radius: 0;
+    background-color: ${P_BG};
+    background-image: none;
+    color: ${P_SECONDARY};
+    font-weight: 600;
+    box-shadow: none;
+}
+treeview.view header button:hover {
+    background-color: ${P_NAV_HOVER};
+    color: ${P_TEXT};
+}
+checkbutton check,
+radiobutton radio,
+check,
+radio {
+    min-width: 16px;
+    min-height: 16px;
+    border: 1px solid ${P_CONTROL_BORDER};
+    background-color: ${P_FIELD};
+    background-image: none;
+    box-shadow: none;
+    color: ${P_ACCENT_TEXT};
+    -gtk-icon-shadow: none;
+}
+checkbutton check,
+check {
+    border-radius: 3px;
+}
+radiobutton radio,
+radio {
+    border-radius: 999px;
+}
+checkbutton check:checked,
+radiobutton radio:checked,
+check:checked,
+radio:checked {
+    background-color: ${P_ACCENT};
+    background-image: none;
+    border-color: ${P_ACCENT};
+    color: ${P_ACCENT_TEXT};
+}
+
+progressbar trough {
+    min-height: 6px;
+    border: none;
+    border-radius: 3px;
+    background-color: ${P_TROUGH};
+    background-image: none;
+    box-shadow: none;
+}
+progressbar progress {
+    min-height: 6px;
+    border: none;
+    border-radius: 3px;
+    background-color: ${P_ACCENT};
+    background-image: none;
+    box-shadow: none;
+}
+progressbar text {
+    color: ${P_SECONDARY};
+}
+scrollbar {
+    background-color: transparent;
+    border: none;
+    background-image: none;
+}
+scrollbar trough {
+    background-color: transparent;
+    border: none;
+    background-image: none;
+}
+scrollbar slider {
+    min-width: 6px;
+    min-height: 6px;
+    margin: 2px;
+    border: none;
+    border-radius: 999px;
+    background-color: ${P_CONTROL_BORDER};
+    background-image: none;
+}
+scrollbar slider:hover {
+    background-color: ${P_SECONDARY};
+}
+scrollbar slider:active {
+    background-color: ${P_ACCENT};
+}
+scrollbar.vertical slider {
+    min-width: 6px;
+    min-height: 32px;
+}
+scrollbar.horizontal slider {
+    min-width: 32px;
+    min-height: 6px;
+}
+
+menu,
+.menu,
+.context-menu {
+    background-color: ${P_CARD};
+    background-image: none;
+    color: ${P_TEXT};
+    border: 1px solid ${P_BORDER};
+}
+menuitem:hover {
+    background-color: ${P_NAV_HOVER};
+}
+tooltip {
+    background-color: ${P_CARD};
+    color: ${P_TEXT};
+    border: 1px solid ${P_BORDER};
+}
+filechooser,
+placessidebar,
+.sidebar {
+    background-color: ${P_BG};
+    background-image: none;
+    color: ${P_TEXT};
+}
+placessidebar row,
+.sidebar row {
+    padding: 4px 8px;
+    border-radius: 4px;
+}
+placessidebar row:hover,
+.sidebar row:hover {
+    background-color: ${P_NAV_HOVER};
+}
+placessidebar row:selected,
+.sidebar row:selected {
+    background-color: ${P_SELECTION};
+    background-image: none;
+    color: ${P_SELECTION_TEXT};
+}
+ZAPT_CSS3
+}
+
+ui_theme_init() {
+    [ -n "$ZAPT_UI_READY" ] && return 0
+    ZAPT_UI_READY=1
+    local P_BG P_CARD P_BORDER P_FIELD P_TEXT P_SECONDARY P_DISABLED
+    local P_CONTROL P_CONTROL_BORDER P_CONTROL_HOVER P_CONTROL_PRESSED
+    local P_NAV_HOVER P_NAV_SELECTED P_TROUGH P_ACCENT P_ACCENT_TEXT
+    local P_ACCENT_HOVER P_ACCENT_PRESSED P_SELECTION P_SELECTION_TEXT
+    local P_CONTROL_BORDER_HOVER P_FONT_TEXT P_FONT_DISPLAY
+
+    if zapt_is_dark; then
+        P_BG="#202020"; P_CARD="#2b2b2b"; P_BORDER="#3d3d3d"; P_FIELD="#2d2d2d"
+        P_TEXT="#ffffff"; P_SECONDARY="#c8c8c8"; P_DISABLED="#8a8a8a"
+        P_CONTROL="#2d2d2d"; P_CONTROL_BORDER="#4a4a4a"
+        P_CONTROL_HOVER="#333333"; P_CONTROL_PRESSED="#272727"
+        P_NAV_HOVER="#292929"; P_NAV_SELECTED="#333333"; P_TROUGH="#3a3a3a"
+        P_ACCENT="#60cdff"
+    else
+        P_BG="#f3f3f3"; P_CARD="#ffffff"; P_BORDER="#e5e5e5"; P_FIELD="#ffffff"
+        P_TEXT="#1b1b1b"; P_SECONDARY="#5f5f5f"; P_DISABLED="#9a9a9a"
+        P_CONTROL="#fdfdfd"; P_CONTROL_BORDER="#d6d6d6"
+        P_CONTROL_HOVER="#f5f5f5"; P_CONTROL_PRESSED="#ebebeb"
+        P_NAV_HOVER="#eaeaea"; P_NAV_SELECTED="#e0e0e0"; P_TROUGH="#e6e6e6"
+        P_ACCENT="#0078d4"
+    fi
+    if P_ACCENT="$(zapt_detect_accent 2>/dev/null)"; then
+        zapt_hex_ok "$P_ACCENT" || P_ACCENT=""
+    else
+        P_ACCENT=""
+    fi
+    if [ -z "$P_ACCENT" ]; then
+        if [ "$P_BG" = "#202020" ]; then P_ACCENT="#60cdff"; else P_ACCENT="#0078d4"; fi
+    fi
+    P_ACCENT_TEXT="$(zapt_color_text "$P_ACCENT")"
+    P_ACCENT_HOVER="$(zapt_color_blend "$P_ACCENT" "#ffffff" 0.12)"
+    P_ACCENT_PRESSED="$(zapt_color_blend "$P_ACCENT" "#000000" 0.14)"
+    P_SELECTION="$(zapt_color_blend "$P_ACCENT" "$P_BG" 0.62)"
+    P_SELECTION_TEXT="$(zapt_color_text "$P_SELECTION")"
+    P_CONTROL_BORDER_HOVER="$(zapt_color_blend "$P_CONTROL_BORDER" "$P_TEXT" 0.25)"
+    P_FONT_TEXT='"Segoe UI Variable Text", "Segoe UI", "Inter", "Noto Sans", "Ubuntu Sans", sans-serif'
+    P_FONT_DISPLAY='"Segoe UI Variable Display", "Segoe UI Variable Text", "Segoe UI", "Inter", "Noto Sans", "Ubuntu Sans", sans-serif'
+
+    ZAPT_UI_DIR="$(mktemp -d "${TMPDIR:-/tmp}/zapt-tema.XXXXXX" 2>/dev/null)" || {
+        ZAPT_UI_DIR=""
+        return 0
+    }
+    ZAPT_UI_OWNER="${BASHPID:-$$}"
+    # Num subshell (ex.: $(ui_links ...) ou o zenity da barra de progresso) não
+    # mexe no trap do processo principal; o zenity_ui apaga a pasta ao terminar.
+    if [ "${BASHPID:-$$}" = "$$" ]; then
+        trap cleanup_tmp EXIT
+    fi
+    if ! mkdir -p "$ZAPT_UI_DIR/gtk-4.0" "$ZAPT_UI_DIR/gtk-3.0" 2>/dev/null; then
+        rm -rf "$ZAPT_UI_DIR"
+        ZAPT_UI_DIR=""
+        return 0
+    fi
+    zapt_link_config "$ZAPT_UI_DIR"
+    if ! ui_write_gtk4_css >"$ZAPT_UI_DIR/gtk-4.0/gtk.css" 2>/dev/null ||
+       ! ui_write_gtk3_css >"$ZAPT_UI_DIR/gtk-3.0/gtk.css" 2>/dev/null; then
+        rm -rf "$ZAPT_UI_DIR"
+        ZAPT_UI_DIR=""
+        return 0
+    fi
+    return 0
+}
+
 zenity_ui() {
-    local icon=()
+    local icon=() envs=() rc=0 own_theme=0
+    ui_theme_init
+    if [ -n "$ZAPT_UI_DIR" ] && [ "${BASHPID:-$$}" != "$$" ] &&
+       [ "$ZAPT_UI_OWNER" = "${BASHPID:-$$}" ]; then
+        own_theme=1
+    fi
     if [ -f "$ZAPT_UI_ICON" ]; then
         icon=("$ZAPT_ZENITY_ICON_OPT=$ZAPT_UI_ICON")
     fi
     if [ -n "$ZAPT_ZENITY_X11" ]; then
-        ( GDK_BACKEND=x11 exec -a zapt zenity "${ZAPT_ZENITY_CLASS[@]}" "${icon[@]}" "$@" )
+        envs+=(GDK_BACKEND=x11)
+    fi
+    if [ -n "$ZAPT_UI_DIR" ]; then
+        envs+=(XDG_CONFIG_HOME="$ZAPT_UI_DIR")
+    fi
+    if [ "${#envs[@]}" -gt 0 ]; then
+        ( export "${envs[@]}"; exec -a zapt zenity "${ZAPT_ZENITY_CLASS[@]}" "${icon[@]}" "$@" )
     else
         ( exec -a zapt zenity "${ZAPT_ZENITY_CLASS[@]}" "${icon[@]}" "$@" )
     fi
+    rc=$?
+    if [ "$own_theme" = 1 ] && [ -n "$ZAPT_UI_DIR" ]; then
+        rm -rf "$ZAPT_UI_DIR"
+        ZAPT_UI_DIR=""
+    fi
+    return $rc
 }
 have_tty() { [ -t 0 ] && [ -t 1 ]; }
 pause() { IFS= read -r -p "Pressione Enter para continuar. " _ </dev/tty || true; }
@@ -631,7 +1729,8 @@ ui_confirm() {
 # ui_text TÍTULO ARQUIVO   (mostra um texto longo)
 ui_text() {
     if [ "$UI" = gui ]; then
-        zenity_ui --text-info --title="$1" --filename="$2" --width=780 --height=480 2>/dev/null
+        zenity_ui --text-info --title="$1" --filename="$2" --width=780 --height=480 \
+            --ok-label="Fechar" 2>/dev/null
     else
         printf '\n'; cat "$2" >&2; printf '\n'
         pause
@@ -640,7 +1739,8 @@ ui_text() {
 
 ui_info() {
     if [ "$UI" = gui ]; then
-        zenity_ui --info --no-markup --title="Zapt" --text="$1" --width=500 2>/dev/null
+        zenity_ui --info --no-markup --title="Zapt" --text="$1" --width=500 \
+            --ok-label="Fechar" 2>/dev/null
     else
         printf '\n%s\n\n' "$1" >&2
         pause
@@ -2945,6 +4045,7 @@ interactive() {
         exit 1
     fi
     apply_cookies
+    if [ "$UI" = gui ]; then ui_theme_init; fi
     run_flow "$flow"
     exit 0
 }
