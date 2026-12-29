@@ -3,6 +3,18 @@
 O número da versão é a data (`ano.mês.dia`). O arquivo `VERSION` guarda a versão mais recente;
 o Zapt confere esse arquivo de vez em quando e avisa quando há uma nova.
 
+## 2026.12.28
+- **Janelas com visual parecido com o Windows 11 (WinUI/Fluent):** o Zapt agora aplica
+  um tema próprio às janelas do `zenity`, com a mesma paleta do app do Windows (fundo,
+  cartões, bordas, textos e botões), cantos arredondados, fonte no estilo Segoe UI com
+  reservas do sistema e botão principal na cor de destaque. O tema segue automaticamente
+  o modo claro/escuro e a cor de destaque do sistema (portal do GNOME e `gsettings`); se
+  não conseguir descobrir, usa o modo claro e o azul padrão do Windows. Funciona com o
+  `zenity` 4 (GTK4) e, como melhor esforço, com o `zenity` 3 (GTK3). O CSS fica numa
+  pasta temporária usada só pelo `zenity`, sem alterar o `~/.config/gtk-*` nem as
+  preferências do usuário; se não for possível criar o tema, as janelas abrem como antes.
+  Os diálogos de informação e de texto longo passam a usar o botão "Fechar".
+
 ## 2026.12.20
 - **Volta a abrir com o zenity 4 (GTK4) e no Wayland:** o zenity 4.2, que vem em
   atualizações recentes do sistema, retirou as opções `--class`/`--name` e recusava a
